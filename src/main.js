@@ -1,0 +1,163 @@
+const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const settingsFile = require('./settings');
+
+const WIKI = 'https://dragonwilds.runescape.wiki';
+const TILES = 'https://maps.runescape.wiki/dw/tiles/';
+
+let win;
+let tray;
+let settings;
+let settingsPath;
+let locked = false;
+let quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => show());
+  app.whenReady().then(start);
+}
+
+function start() {
+  // The default menu brings browser shortcuts such as Ctrl+R that make no sense here.
+  Menu.setApplicationMenu(null);
+  settingsPath = path.join(app.getPath('userData'), 'settings.json');
+  settings = settingsFile.load(settingsPath);
+  createWindow();
+  createTray();
+  const failed = registerKeys();
+  if (failed.length) {
+    dialog.showErrorBox('Shortcut already in use',
+      `Another program is using ${failed.join(' and ')}. Open the overlay from its icon near the clock and choose a different shortcut under Settings.`);
+  }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    ...screen.getPrimaryDisplay().bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    title: 'Dragonwilds Overlay',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+  // Identify ourselves to the wiki's tile server instead of posing as an ordinary browser.
+  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
+    done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
+  });
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
+  win.once('ready-to-show', () => show());
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
+  tray.setToolTip('Dragonwilds Overlay');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show or hide overlay', click: toggle },
+    { label: 'Click through to game', click: () => setLocked(!locked) },
+    { type: 'separator' },
+    { label: 'Quit', click: quit },
+  ]));
+  tray.on('click', toggle);
+}
+
+function show() {
+  if (!win) return;
+  // Follow the player: open on whichever screen the mouse is on.
+  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+  setLocked(false);
+  win.show();
+  win.setAlwaysOnTop(true, 'screen-saver');
+}
+
+function hide() {
+  setLocked(false);
+  win.hide();
+}
+
+function toggle() {
+  if (win.isVisible()) hide();
+  else show();
+}
+
+// Locked means the markers stay on screen but every click and key goes to the game.
+function setLocked(value) {
+  if (!win) return;
+  if (value && !win.isVisible()) win.showInactive();
+  locked = value;
+  win.setIgnoreMouseEvents(value);
+  win.setFocusable(!value);
+  if (value) win.blur();
+  else {
+    // Changing focusable on Windows can put the window back in the taskbar.
+    win.setSkipTaskbar(true);
+    if (win.isVisible()) win.focus();
+  }
+  win.webContents.send('locked', value);
+}
+
+function registerKeys() {
+  globalShortcut.unregisterAll();
+  const failed = [];
+  for (const [key, action] of [[settings.toggleKey, toggle], [settings.lockKey, () => setLocked(!locked)]]) {
+    let ok = false;
+    try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
+    if (!ok) failed.push(key);
+  }
+  return failed;
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
+ipcMain.handle('data:get', () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'markers.json'), 'utf8')));
+ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:set', (_e, change) => {
+  // Shortcuts go through keys:set, which checks that they work.
+  const { toggleKey, lockKey } = settings;
+  settings = settingsFile.clean({ ...settings, ...change, toggleKey, lockKey });
+  settingsFile.save(settingsPath, settings);
+});
+ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
+ipcMain.handle('keys:set', (_e, change) => {
+  const before = settings;
+  settings = settingsFile.clean({ ...settings, toggleKey: change.toggleKey, lockKey: change.lockKey });
+  const failed = settings.toggleKey === settings.lockKey ? [settings.toggleKey] : registerKeys();
+  if (failed.length) {
+    settings = before;
+    registerKeys();
+  } else settingsFile.save(settingsPath, settings);
+  return { ok: !failed.length, toggleKey: settings.toggleKey, lockKey: settings.lockKey };
+});
+ipcMain.handle('overlay:hide', () => hide());
+ipcMain.handle('overlay:lock', () => setLocked(true));
+ipcMain.handle('overlay:quit', () => quit());
+ipcMain.handle('wiki:open', (_e, page) => {
+  if (typeof page !== 'string' || !page) return;
+  shell.openExternal(`${WIKI}/w/${encodeURIComponent(page.replaceAll(' ', '_'))}`);
+  // The browser would open behind the always-on-top overlay.
+  hide();
+});
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('before-quit', () => { quitting = true; });
