@@ -285,6 +285,10 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
     await middle();
     await app.evaluate(({ app: a }) => a.emit('second-instance'));
     await page.waitForSelector('body:not(.locked)');
+    console.log('and with the minimap off:');
+    await page.evaluate(() => mini.setOn(false));
+    await middle();
+    await page.evaluate(() => mini.setOn(true));
   }
   assert.ok(Math.abs(lagOpen) < 150, `${lagOpen} ms behind`);
   for (const next of [[0.5, -1600, -1800], [0.35, -1000, -1200], [0.9, -3300, -3500], [0.12, 100, 0]]) {

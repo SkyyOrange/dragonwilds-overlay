@@ -1,0 +1,22 @@
+# Temporary: is 0.5.0 slower than 0.4.0 on the same computer?
+name: Compare lag
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: new }
+      - uses: actions/checkout@v5
+        with: { path: old, ref: 37fdbf2b61ac2a632ba95d3a1e7da2e6fa40b5ff }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - shell: bash
+        run: |
+          (cd new && npm ci >/dev/null) & (cd old && npm ci >/dev/null) & wait
+          for i in 1 2 3; do for v in old new; do
+            echo "== $v $i"; (cd $v && npm run test:app 2>&1 | grep -E "marker lag|closed|minimap off|not ok" || true)
+          done; done
