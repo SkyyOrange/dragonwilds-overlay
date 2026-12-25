@@ -210,9 +210,21 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
     w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring = v; set(v, o); };
   });
   const ignoring = async (x, y) => { await page.mouse.move(x, y); await page.waitForTimeout(80); return app.evaluate(() => globalThis.ignoring); };
-  assert.strictEqual(await ignoring(600, 500), true);
+  // On a small screen the minimap can be anywhere, so look for a spot with none of our controls.
+  const free = await page.evaluate(() => {
+    for (let y = innerHeight - 20; y > 0; y -= 20) {
+      for (let x = 360; x < innerWidth; x += 20) {
+        if (!document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #hint')) return [x, y];
+      }
+    }
+    return null;
+  });
+  assert.strictEqual(await ignoring(...free), true);
   assert.strictEqual(await ignoring(100, 300), false);
-  assert.strictEqual(await ignoring(620, 500), true);
+  const small = await page.locator('#mini-map').boundingBox();
+  assert.strictEqual(await ignoring(free[0] + 5, free[1]), true);
+  assert.strictEqual(await ignoring(small.x + 30, small.y + 30), false);
+  assert.strictEqual(await ignoring(...free), true);
   // Only Windows can keep our own list out of the picture of the screen, so elsewhere hide it.
   const windows = process.platform === 'win32';
   if (!windows) await page.evaluate(() => overlay.lock());
