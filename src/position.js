@@ -15,7 +15,7 @@ function parse(text) {
   if (![x, y, z, yaw, count].every(Number.isFinite)) return null;
   // The game reports exactly 0, 0 while a world is still loading.
   if (x === 0 && y === 0) return null;
-  return { x, y, z, yaw, count, menu: parts.length === 7 && parts[5] === 'menu' };
+  return { x, y, z, yaw, count, menu: parts[5] === 'menu', old: parts.length === 6 };
 }
 
 function watch(send, file = FILE) {
@@ -32,11 +32,14 @@ function watch(send, file = FILE) {
       const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
       changed = Date.now();
       known = true;
-      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu });
+      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, old: now.old });
     }
     if (now) last = now;
     if (known && Date.now() - changed > STALE) { known = false; send(null); }
   }, EVERY);
 }
 
-module.exports = { FILE, parse, watch };
+// Whether the mod has ever run here, so that no position means no world is loaded.
+const hasMod = (file = FILE) => fs.existsSync(file);
+
+module.exports = { FILE, hasMod, parse, watch };

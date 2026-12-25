@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.7.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.7.1.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Press **Alt+M** to show or hide the overlay.
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
@@ -28,7 +28,7 @@ The minimap shows the same markers as the big map. Drag its title to move it, dr
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
-Under Settings you can make the minimap round or see-through. With the mod it also hides in menus, and in build mode if the mod can recognise it.
+Under Settings you can make the minimap round or see-through. With the mod it also hides in menus, at the game's main menu, and in build mode if the mod can recognise it.
 
 ### Recipes
 

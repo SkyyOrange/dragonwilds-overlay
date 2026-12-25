@@ -161,6 +161,8 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   assert.ok(Math.hypot(cx - 62000, cy - 91500) < 300, `${cx},${cy}`);
   assert.strictEqual(await page.locator('#mini .player svg').evaluate((e) => e.style.transform), 'rotate(45deg)');
   assert.ok(await page.isVisible('#mini-follow'));
+  // This file is in the first mod's format, which couldn't report menus.
+  assert.ok(await page.isVisible('#mod-old'));
   await shot('minimap');
   // Dragging the picture stops following until asked again.
   const b = await page.locator('#mini-map').boundingBox();
@@ -176,6 +178,14 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   assert.ok(Math.abs((await centre())[0] - 62500) < 300);
   await page.waitForTimeout(3300);
   assert.strictEqual(await page.locator('.player').count(), 0);
+  assert.ok(!(await page.isVisible('#mod-old')));
+  // The mod is there but no world is loaded, as at the game's main menu.
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#mini')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  assert.ok(await page.isVisible('#mini'));
 });
 
 test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
@@ -309,7 +319,7 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
     assert.ok(e <= 6, `off by ${e} px at ${v}`);
     return Date.now() - t;
   };
-  await page.evaluate(() => { settings.follow = true; for (const e of entries.slice(0, 12)) enable(e); });
+  await page.evaluate(() => { settings.follow = true; settings.mini.hideInMenus = false; showInMenu(); for (const e of entries.slice(0, 12)) enable(e); });
   await page.click('#mode-game');
   // With the list open, the mouse belongs to the game except over our own controls.
   await app.evaluate(({ BrowserWindow }) => {

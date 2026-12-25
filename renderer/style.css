@@ -180,3 +180,5 @@ dialog form { text-align: right; margin-top: 16px; }
 .mats { display: flex; flex-wrap: wrap; gap: 8px; }
 .mat { display: flex; align-items: center; gap: 8px; }
 .mat b { color: var(--gold); }
+
+#mod-old { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }

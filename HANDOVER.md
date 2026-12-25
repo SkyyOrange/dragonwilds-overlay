@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.7.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.7.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -93,7 +93,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
-- **0.6.0 and 0.7.0 have not been tried in the real game.** The mod's new parts (icons on the game's map, menu and build mode detection, Ctrl+F9) only ran against a stand-in for UE4SS, which isn't in the repository. The overlay's side is covered by the app tests.
+- The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. **Whether chests and build mode are now recognised is still unconfirmed.**
+- **The mod's 0.6.0 parts have not been confirmed in the real game.** The mod's new parts (icons on the game's map, menu and build mode detection, Ctrl+F9) only ran against a stand-in for UE4SS, which isn't in the repository. The overlay's side is covered by the app tests.
 - The mod can report `ok` even if the game doesn't show the icons, for instance because of fog or map layers. Turning off **Let the game draw the markers** brings the overlay's markers back.
 - On Linux the app test hides the list while following, because only Windows can keep the overlay out of its own screen capture. On Windows it stays open.
 - Songstone has no wiki picture and shows a plain dot.
@@ -106,4 +107,4 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-Have the owner replace the mod folder and try 0.7.0. Read `mod-log.txt` first if the icons fail. If build mode isn't recognised, ask for a Ctrl+F9 file from normal play and one from build mode, and compare their `widget` lines and yes/no values. Real screenshots of the map at several zoom levels would help. After that, ideas to raise: marking things as found, clipping markers to the game's map area.
+Hear from the owner how 0.7.1 with the new mod behaves. Read `mod-log.txt` first if the icons fail. If build mode isn't recognised, ask for a Ctrl+F9 file from normal play and one from build mode, and compare their `widget` lines and yes/no values. Real screenshots of the map at several zoom levels would help. After that, ideas to raise: marking things as found, clipping markers to the game's map area.

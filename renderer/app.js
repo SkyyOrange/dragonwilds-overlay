@@ -320,13 +320,16 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type
 // ---- Player --------------------------------------------------------------
 const arrows = [];
 
-let inMenu = false;
+let hasMod = false;
+let inMenu = false; // or in no world at all, such as at the game's main menu
 const showInMenu = () => document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
   playing = !!where;
-  inMenu = !!where?.menu;
+  if (where) hasMod = true;
+  inMenu = where ? where.menu : hasMod;
+  $('mod-old').hidden = !where?.old;
   showInMenu();
   showNative();
   mini.setPlayer(where);
@@ -629,6 +632,8 @@ async function init() {
   $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
   $('mini-close').addEventListener('click', () => showMini(false));
   overlay.onPosition(showPlayer);
+  hasMod = data.hasMod;
+  showPlayer(null);
 
   // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
   const recipes = Recipes.create(data.recipes, {
