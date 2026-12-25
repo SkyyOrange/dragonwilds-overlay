@@ -241,6 +241,9 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   let screen = 'play';
   const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
   await page.waitForFunction(() => playing);
+  // Only the minimap shows the player: over the game, an arrow on the big map would float in mid-air.
+  assert.ok(await page.isVisible('#mini .player'));
+  assert.ok(!(await page.isVisible('#map .player')));
   assert.ok(await page.isVisible('#mini-map'));
   screen = 'menu';
   await page.waitForSelector('#mini', { state: 'hidden' });

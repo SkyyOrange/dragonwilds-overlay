@@ -59,6 +59,8 @@ button[aria-pressed=true] { border-color: var(--gold); }
 button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent; }
 
 .player { pointer-events: none; }
+/* The game's map shows where you are itself, and without it this arrow would float over the game. */
+.game #map .player { display: none; }
 .player svg { width: 26px; height: 26px; overflow: visible; }
 .player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 

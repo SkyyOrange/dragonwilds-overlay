@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.7.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.7.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -85,7 +85,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Assumptions made by the assistant
 
 - The app itself never reads the game's memory or files. Only the optional mod touches the game.
-- A menu is taken to be open when the game shows its mouse cursor or ignores looking around. Build mode is guessed from yes/no settings on the player whose names mention building.
+- A menu is taken to be open when the game shows its mouse cursor or ignores looking around. It also looks for yes/no settings on the player whose names mention building, but this game has none.
 - The owner's screenshot of a web map was treated as inspiration for the list and toggles.
 - True exclusive fullscreen isn't supported. Drawing there needs hooking into the game, as Overwolf does. That was avoided on purpose.
 - The shortcuts Alt+M and Alt+L were picked to avoid TH.GL's F5 to F10 keys. They haven't been checked against the game's own keys.
@@ -93,7 +93,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
-- The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The log then showed that menus are reported but that neither `BP_PlayerController_C` nor `BP_PlayerCharacter_C` has a building setting, so **build mode isn't recognised yet**. The owner was asked to press Ctrl+F9 in normal play and in build mode, to compare the two files.
+- The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The owner then confirmed that hiding works in build mode too. The player has no building setting (see `mod-log.txt`), so it must be recognised by the mouse cursor or by looking around being ignored.
+- 0.7.2 fixes a white arrow in the middle of the screen: the big map's player arrow was showing in **On game map**.
 - The mod's code can only be tested here against a stand-in for UE4SS, which isn't in the repository.
 - The mod can report `ok` even if the game doesn't show the icons, for instance because of fog or map layers. Turning off **Let the game draw the markers** brings the overlay's markers back.
 - On Linux the app test hides the list while following, because only Windows can keep the overlay out of its own screen capture. On Windows it stays open.
@@ -107,4 +108,4 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-Hear from the owner how 0.7.1 with the new mod behaves. Read `mod-log.txt` first if the icons fail. If build mode isn't recognised, ask for a Ctrl+F9 file from normal play and one from build mode, and compare their `widget` lines and yes/no values. Real screenshots of the map at several zoom levels would help. After that, ideas to raise: marking things as found, clipping markers to the game's map area.
+Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
