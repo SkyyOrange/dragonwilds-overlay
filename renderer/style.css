@@ -1,0 +1,186 @@
+:root {
+  --ink: #e9e4d6;
+  --dim: #a5a595;
+  --ground: #181d1a;
+  --raised: #252c27;
+  --line: #3a443c;
+  --gold: #e0a63a;
+  --bad: #f08a72;
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+[hidden] { display: none !important; }
+
+#map { position: absolute; inset: 0; background: rgb(94 119 117 / var(--map-alpha, .9)); }
+.leaflet-tile-pane { opacity: var(--map-alpha, .9); }
+/* A trace of colour keeps Windows sending clicks here instead of through the gap. */
+.game #map { background: rgb(0 0 0 / .01); }
+.game .leaflet-tile-pane { display: none; }
+.searching .leaflet-overlay-pane { visibility: hidden; }
+.leaflet-container { font: inherit; }
+.leaflet-tooltip {
+  background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 4px;
+  box-shadow: none; white-space: normal; width: max-content; max-width: 260px; padding: 6px 10px;
+}
+.leaflet-tooltip::before { display: none; }
+.leaflet-tooltip b { display: block; font-weight: 600; }
+.leaflet-tooltip span { color: var(--dim); }
+
+input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
+/* While playing with our own map, only the small one stays so the game is visible. */
+.locked:not(.game) #map { display: none; }
+
+#mini {
+  position: absolute; z-index: 1050; display: flex; flex-direction: column;
+}
+#mini-bar { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; cursor: move; user-select: none; touch-action: none; }
+#mini-bar span { flex: 1; color: var(--dim); }
+#mini-map { flex: 1; opacity: var(--mini-alpha, 1); background: rgb(94 119 117 / var(--map-alpha, .9)); }
+#mini-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; z-index: 1000;
+  background: linear-gradient(135deg, transparent 50%, var(--gold) 50%); }
+/* Hidden but still taking up room, so the map stays where it is when you start playing. */
+.locked #mini-bar, .locked #mini-size, .peek #mini-bar, .peek #mini-size { visibility: hidden; }
+.aligning #mini { display: none; }
+#mini-bar { background: var(--ground); border-radius: 6px 6px 0 0; }
+#mini-map { border: 2px solid var(--ground); border-radius: 0 0 6px 6px; }
+#mini.round #mini-bar { border-radius: 6px; margin-bottom: 4px; }
+#mini.round #mini-map { flex: none; aspect-ratio: 1; border-radius: 50%; }
+
+#mini .leaflet-overlay-pane { visibility: visible; }
+#mini .leaflet-tile-pane { display: block; }
+/* Outside the normal playing screen. With our own big map open it stays, so it can still be arranged. */
+.in-menu.locked #mini, .in-menu.peek #mini, .in-menu.game #mini { display: none; }
+/* The game's own map is open, so the small one would only cover it. */
+.game.tracking #mini { visibility: hidden; }
+.game.tracking #mini .leaflet-overlay-pane { visibility: hidden; }
+button[aria-pressed=true] { border-color: var(--gold); }
+button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent; }
+
+.player { pointer-events: none; }
+/* The game's map shows where you are itself, and without it this arrow would float over the game. */
+.game #map .player { display: none; }
+.player svg { width: 26px; height: 26px; overflow: visible; }
+.player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
+
+#panel {
+  position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
+  display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: hidden;
+}
+.search { padding: 12px 12px 8px; }
+input[type=search] {
+  width: 100%; font: inherit; color: var(--ink); background: var(--raised);
+  border: 1px solid var(--line); border-radius: 5px; padding: 9px 11px;
+}
+input[type=search]::placeholder { color: var(--dim); }
+input[type=range] { accent-color: var(--gold); width: 100px; }
+
+button {
+  font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line);
+  border-radius: 5px; padding: 6px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--dim); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+button.quiet { background: none; border-color: transparent; color: var(--dim); padding: 4px 6px; }
+button.quiet:hover { color: var(--ink); }
+button.link { background: none; border: 0; padding: 0; color: var(--gold); text-decoration: underline; text-align: left; }
+
+#tabs { display: flex; padding: 0 12px; border-bottom: 1px solid var(--line); }
+#tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 2px; color: var(--dim); }
+#tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: var(--gold); }
+.listbar { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px 2px 14px; color: var(--dim); }
+#list { flex: 1; overflow-y: auto; padding: 0 8px 12px; scrollbar-color: var(--line) transparent; }
+#list h3 { font-size: 13px; font-weight: 600; color: var(--gold); margin: 12px 6px 4px; }
+#list p.empty { color: var(--dim); margin: 16px 6px; }
+
+.row { display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+.row:hover { background: var(--raised); }
+.row input { position: absolute; opacity: 0; }
+.row:has(input:focus-visible) { outline: 2px solid var(--gold); }
+.row .name { flex: 1; color: var(--dim); }
+.row:has(input:checked) .name { color: var(--ink); }
+.row .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.pic { width: 24px; height: 24px; flex: none; background: url(../data/icons.png) 0 0 / 384px auto; border-radius: 50%; }
+.row:has(input:checked) .pic { background-color: #e4dac3; box-shadow: 0 0 0 2px var(--c); }
+.swatch { width: 14px; height: 14px; flex: none; }
+.swatch path { fill: none; stroke: var(--dim); stroke-width: 1.5; }
+.row:has(input:checked) .swatch path { fill: var(--c); stroke: var(--c); }
+.quest .about { margin: 2px 6px 10px 39px; color: var(--dim); }
+.quest .about p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.quest .about b { color: var(--ink); font-weight: 600; }
+.quest .about div { display: flex; gap: 16px; }
+.more { background: none; border: 0; padding: 2px 6px; color: var(--dim); }
+footer { display: flex; justify-content: space-between; padding: 6px 8px; border-top: 1px solid var(--line); }
+
+#bar {
+  position: absolute; z-index: 1000; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 378px); flex-wrap: wrap; justify-content: flex-end; /* clear of the list on small screens */
+  background: var(--ground); border-radius: 8px; padding: 8px;
+}
+#bar label { display: flex; align-items: center; gap: 8px; color: var(--dim); padding: 0 4px; }
+.switch { display: flex; }
+.switch button:first-child { border-radius: 5px 0 0 5px; }
+.switch button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
+.switch button[aria-checked=true] { background: var(--gold); border-color: var(--gold); color: #1a1507; }
+kbd { font: inherit; color: var(--dim); margin-left: 4px; }
+
+#hint {
+  position: absolute; z-index: 1001; bottom: 32px; left: 50%; transform: translateX(-50%); max-width: 560px;
+  background: var(--ground); border: 1px solid var(--gold); border-radius: 8px; padding: 12px 18px; font-size: 16px;
+}
+#hint.bad { border-color: var(--bad); }
+.aligning #panel, .aligning #bar, .locked #panel, .locked #bar, .locked #hint { display: none; }
+.aligning #map { cursor: crosshair; }
+
+dialog { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: 400px; }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog h3 { font-size: 14px; margin: 16px 0 4px; color: var(--gold); }
+#settings { max-height: calc(100vh - 40px); overflow-y: auto; }
+#native-state { color: var(--dim); }
+/* The game is drawing the markers. Ours stay, unseen, so that hovering still names them. */
+.game.native #map .leaflet-overlay-pane { opacity: 0; }
+dialog h2 { font-size: 18px; margin: 0 0 14px; }
+dialog label { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; }
+dialog form { text-align: right; margin-top: 16px; }
+#key-message { color: var(--dim); min-height: 1.4em; }
+#key-message.bad { color: var(--bad); }
+
+/* ---- Recipes ---- */
+/* Opened on its own over the game: nothing else of ours that wasn't there before. */
+.peek #panel, .peek #bar, .peek #hint, .peek:not(.game) #map { display: none; }
+#recipes {
+  position: absolute; z-index: 1100; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(1040px, calc(100vw - 32px)); height: min(760px, calc(100vh - 32px));
+  display: flex; flex-direction: column; background: var(--ground); border: 1px solid var(--line); border-radius: 8px;
+}
+#recipes[hidden], #recipes [hidden] { display: none; }
+#recipe-bar { display: flex; align-items: center; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
+#recipe-bar span { flex: 1; font-weight: 600; }
+#recipe-main { flex: 1; display: flex; min-height: 0; }
+#recipe-categories { width: 190px; padding: 14px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); }
+#recipe-categories button { text-align: left; background: none; border-color: transparent; }
+#recipe-categories button[aria-pressed=true] { background: var(--raised); color: var(--gold); }
+#recipe-side { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 0 0 16px; }
+#recipe-top { display: flex; gap: 8px; padding-right: 16px; }
+#recipe-search { flex: 1; }
+#recipe-count { margin: 8px 0; color: var(--dim); }
+#recipe-body { flex: 1; overflow-y: auto; scrollbar-color: var(--line) transparent; padding: 2px 16px 16px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.card { display: flex; align-items: center; gap: 12px; padding: 8px 10px; text-align: left; min-width: 0; }
+.card > span:last-child { min-width: 0; }
+.card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.card small { color: var(--dim); font-size: 13px; }
+.item { flex: none; background-repeat: no-repeat; }
+#recipe-detail { padding-top: 14px; }
+#recipe-detail p { margin: 6px 0; color: var(--dim); }
+#recipe-detail h3 { margin: 0; font-size: 18px; }
+#recipe-detail h4 { margin: 20px 0 10px; font-size: 15px; color: var(--gold); }
+#recipe-detail .title { display: flex; gap: 16px; }
+.links { display: flex; gap: 16px; }
+.way { margin-top: 14px; padding: 8px 14px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.mats { display: flex; flex-wrap: wrap; gap: 8px; }
+.mat { display: flex; align-items: center; gap: 8px; }
+.mat b { color: var(--gold); }
+
+#mod-old { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- Stands in for the game's map: the real map picture at a chosen place and size, with a panel over part of it. -->
+<meta charset="utf-8"><title>Fake game map</title>
+<style>body{margin:0;overflow:hidden;background:#777}#m{position:absolute;transform-origin:0 0}img{position:absolute}#p{position:absolute;left:0;top:0;width:22%;height:100%;background:#111}</style>
+<div id="m"></div><div id="p"></div>
+<script>
+const jobs = [];
+for (let x = 0; x < 12; x++) for (let y = 0; y < 12; y++) {
+  const i = new Image();
+  i.style.cssText = `left:${x * 684}px;top:${y * 684}px;width:685px;height:685px`;
+  jobs.push(new Promise((ok, no) => { i.onload = ok; i.onerror = no; }));
+  i.src = `https://maps.runescape.wiki/dw/tiles/3/${x}_${y}.png`;
+  document.getElementById('m').append(i);
+}
+window.loaded = Promise.all(jobs).then(() => true);
+window.place = (scale, x, y) => { document.getElementById('m').style.display = ''; document.getElementById('m').style.transform = `translate(${x}px,${y}px) scale(${scale})`; };
+window.close_ = () => { document.getElementById('m').style.display = 'none'; };
+place(0.6, -700, -1500);
+</script>

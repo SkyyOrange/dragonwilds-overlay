@@ -1,0 +1,437 @@
+// Drives the real app. On Linux run it under xvfb-run.
+// Set APP_EXE to test a packaged build, and SHOTS to a folder to save screenshots.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron } = require('playwright-core');
+
+const root = path.join(__dirname, '..', '..');
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+const shots = process.env.SHOTS;
+let app;
+let page;
+
+async function launch() {
+  const exe = process.env.APP_EXE;
+  app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
+  page = await app.firstWindow();
+  page.on('pageerror', (e) => { throw e; });
+  page.on('console', (m) => { if (m.type() === 'error') console.log('app:', m.text()); });
+  await page.waitForSelector('body[data-ready]');
+}
+const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+const winState = () => app.evaluate(({ BrowserWindow }) => {
+  const w = BrowserWindow.getAllWindows()[0];
+  return { visible: w.isVisible(), top: w.isAlwaysOnTop() };
+});
+const pressShortcutHandler = (n) => page.evaluate((i) => (i ? overlay.lock() : overlay.hide()), n);
+
+test.before(launch);
+test.after(() => app?.close());
+
+test('opens as an always-on-top window with nothing chosen', async () => {
+  for (let i = 0; i < 50 && !(await winState()).visible; i++) await page.waitForTimeout(100);
+  assert.deepStrictEqual(await winState(), { visible: true, top: true });
+  assert.match(await page.textContent('#shown'), /Choose what to show/);
+});
+
+test('search finds a resource, a mob and a quest by a person in it', async () => {
+  for (const [query, name] of [['iron ore', 'Iron Ore Node'], ['garou king', 'Garou King'], ['slopfinger', "Cook's Assistant"]]) {
+    await page.fill('#search', query);
+    const names = await page.locator('.row .name').allTextContents();
+    assert.ok(names.includes(name), `${query} gave ${names}`);
+  }
+});
+
+test('ticking an entry draws it and hovering names it', async () => {
+  await page.fill('#search', 'garou king');
+  await page.locator('.row', { hasText: 'Garou King' }).first().click();
+  assert.match(await page.textContent('#shown'), /1 shown/);
+  const at = await page.evaluate(() => {
+    const p = entries.find((e) => e.name === 'Garou King').points[0];
+    return map.latLngToContainerPoint([p[1], p[0]]);
+  });
+  await page.mouse.move(at.x - 3, at.y);
+  await page.mouse.move(at.x, at.y);
+  await page.waitForSelector('.leaflet-tooltip');
+  assert.match(await page.textContent('.leaflet-tooltip'), /Garou King/);
+});
+
+test('quest details show where to start and zoom to its places', async () => {
+  await page.fill('#search', "cook's assistant");
+  await page.click('.more');
+  assert.match(await page.textContent('.about'), /Speak to Slopfinger/);
+  await page.click('text=Show on map');
+  await page.waitForTimeout(600);
+  const inside = await page.evaluate(() => entries.find((e) => e.name === "Cook's Assistant").points.every((p) => map.getBounds().contains([p[1], p[0]])));
+  assert.ok(inside);
+  await shot('quest');
+});
+
+test('lining up puts markers where the player clicked', async () => {
+  await page.evaluate(() => { settings.follow = false; overlay.setSettings({ follow: false }); map.fitBounds(WORLD, { animate: false }); });
+  await page.click('#mode-game');
+  await page.waitForSelector('body.aligning');
+  await shot('align');
+  const size = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  // Pretend the game's map is 1.7x our zoom-0 map, shifted by (90, -40).
+  const picks = [[80000, 40000], [200000, 160000]];
+  const game = [];
+  for (const [x, y] of picks) {
+    const ours = await page.evaluate(([px, py]) => map.latLngToContainerPoint([py, px]), [x, y]);
+    await page.mouse.click(ours.x, ours.y);
+    const z = await page.evaluate(([px, py]) => crs.latLngToPoint(L.latLng(py, px), 0), [x, y]);
+    const g = { x: Math.round(z.x * 1.7 + 90), y: Math.round(z.y * 1.7 - 40) };
+    assert.ok(g.x > 0 && g.x < size.width && g.y > 0 && g.y < size.height);
+    game.push(g);
+    await page.waitForSelector('body.game');
+    await page.mouse.click(g.x, g.y);
+  }
+  assert.match(await page.textContent('#hint'), /Lined up/);
+  for (let i = 0; i < 2; i++) {
+    const got = await page.evaluate(([x, y]) => map.latLngToContainerPoint([y, x]), picks[i]);
+    assert.ok(Math.hypot(got.x - game[i].x, got.y - game[i].y) < 4, JSON.stringify({ got, want: game[i] }));
+  }
+  await shot('on-game-map');
+});
+
+test('click through hides the controls, and hiding hides the window', async () => {
+  await pressShortcutHandler(1);
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#panel')));
+  assert.strictEqual((await winState()).visible, true);
+  await pressShortcutHandler(0);
+  assert.strictEqual((await winState()).visible, false);
+});
+
+test('choices survive a restart', async () => {
+  await new Promise((r) => setTimeout(r, 600));
+  await app.close();
+  await launch();
+  assert.match(await page.textContent('#shown'), /2 shown/);
+  assert.strictEqual(await page.getAttribute('#mode-game', 'aria-checked'), 'true');
+});
+
+test('playing leaves only the minimap, which can be moved, resized and remembers', async () => {
+  await page.click('#mode-own');
+  const box = () => page.evaluate(() => { const r = document.getElementById('mini').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+  const pull = async (sel, dx, dy) => {
+    const b = await page.locator(sel).boundingBox();
+    const from = sel === '#mini-bar' ? [b.x + 20, b.y + 8] : [b.x + 10, b.y + 10];
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0] + dx, from[1] + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const start = await box();
+  await pull('#mini-bar', -120, 60);
+  await pull('#mini-size', 50, 40);
+  assert.deepStrictEqual(await box(), [start[0] - 120, start[1] + 60, start[2] + 50, start[3] + 40]);
+  await pull('#mini-bar', 9000, 9000);
+  const [x, y, w, h] = await box();
+  const [iw, ih] = await page.evaluate(() => [innerWidth, innerHeight]);
+  assert.ok(x + w <= iw && y + h <= ih, 'stays on screen');
+  await pull('#mini-bar', -200, -200);
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#map')));
+  assert.ok(await page.isVisible('#mini-map'));
+  assert.ok(!(await page.isVisible('#mini-bar')));
+  assert.strictEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused()), false);
+  await page.waitForTimeout(600);
+  assert.deepStrictEqual([Math.round((await page.evaluate(() => overlay.getSettings())).mini.w)], [start[2] + 50]);
+  // What a second launch does: bring the full overlay back.
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  assert.ok(await page.isVisible('#map'));
+});
+
+test('minimap follows the player from the mod file, and copes when it stops', async () => {
+  const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
+  let n = 0;
+  const put = (px, py, yaw) => fs.writeFileSync(file, `${px}.0 ${py}.0 5.0 ${yaw}.0 ${++n} end\n`);
+  const centre = () => page.evaluate(() => { const c = mini.map.getCenter(); return [c.lng, c.lat]; });
+  for (const [px, py, yaw] of [[60000, 90000, 0], [61000, 91000, 90], [62000, 91500, 45]]) {
+    put(px, py, yaw);
+    await page.waitForTimeout(250);
+  }
+  const [cx, cy] = await centre();
+  assert.ok(Math.hypot(cx - 62000, cy - 91500) < 300, `${cx},${cy}`);
+  assert.strictEqual(await page.locator('#mini .player svg').evaluate((e) => e.style.transform), 'rotate(45deg)');
+  assert.ok(await page.isVisible('#mini-follow'));
+  // This file is in the first mod's format, which couldn't report menus.
+  assert.ok(await page.isVisible('#mod-old'));
+  await shot('minimap');
+  // Dragging the picture stops following until asked again.
+  const b = await page.locator('#mini-map').boundingBox();
+  await page.mouse.move(b.x + 100, b.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 40, b.y + 60, { steps: 5 });
+  await page.mouse.up();
+  put(62500, 91500, 45);
+  await page.waitForTimeout(250);
+  assert.strictEqual(await page.getAttribute('#mini-follow', 'aria-pressed'), 'false');
+  assert.ok(Math.hypot((await centre())[0] - 62500, (await centre())[1] - 91500) > 500);
+  await page.click('#mini-follow');
+  assert.ok(Math.abs((await centre())[0] - 62500) < 300);
+  await page.waitForTimeout(3300);
+  assert.strictEqual(await page.locator('.player').count(), 0);
+  assert.ok(!(await page.isVisible('#mod-old')));
+  // The mod is there but no world is loaded, as at the game's main menu.
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#mini')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  assert.ok(await page.isVisible('#mini'));
+});
+
+test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
+  await page.click('#open-settings');
+  await page.check('#mini-round');
+  await page.locator('#mini-opacity').fill('0.5');
+  const b = await page.locator('#mini-map').boundingBox();
+  assert.ok(Math.abs(b.width - b.height) < 1, `${b.width} by ${b.height}`);
+  assert.strictEqual(await page.locator('#mini-map').evaluate((e) => getComputedStyle(e).opacity), '0.5');
+  await shot('settings');
+  const set = async (name, keys) => {
+    await page.click(`[data-key=${name}]`);
+    await page.keyboard.press(keys);
+    await page.waitForFunction(() => /Saved|in use|Not changed/.test(document.getElementById('key-message').textContent));
+    return page.textContent('#key-message');
+  };
+  const isOn = (key) => app.evaluate(({ globalShortcut }, k) => globalShortcut.isRegistered(k), key);
+  assert.strictEqual(await set('miniKey', 'Control+Alt+KeyK'), 'Saved.');
+  assert.ok(await isOn('Ctrl+Alt+K'));
+  assert.match(await set('zoomInKey', 'Control+Alt+KeyK'), /in use/);
+  assert.strictEqual(await set('miniKey', 'Backspace'), 'Saved.');
+  assert.ok(!(await isOn('Ctrl+Alt+K')));
+  assert.strictEqual(await page.textContent('[data-key=miniKey]'), 'Off');
+  await page.click('#settings form button');
+  const press = (name) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[0].webContents.send('key', n), name);
+  const zoom = await page.evaluate(() => mini.map.getZoom());
+  await press('zoomInKey');
+  await page.waitForFunction((z) => mini.map.getZoom() === z + 0.5, zoom);
+  await press('miniKey');
+  await page.waitForSelector('#mini', { state: 'hidden' });
+  await press('miniKey');
+  await page.waitForSelector('#mini', { state: 'visible' });
+  await shot('round');
+  await page.waitForTimeout(500);
+  const saved = await page.evaluate(() => overlay.getSettings());
+  assert.deepStrictEqual([saved.miniKey, saved.mini.round, saved.mini.opacity], ['', true, 0.5]);
+});
+
+test('the overlay stops drawing markers once the game shows them, and only then', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  const read = () => fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8').trim().split('\n');
+  const native = () => page.evaluate(() => document.body.classList.contains('native'));
+  await page.evaluate(() => { settings.follow = false; });
+  await page.click('#mode-game');
+  await page.waitForFunction(() => sent?.count > 0);
+  const lines = read();
+  const revision = lines[0].split(' ')[0];
+  assert.strictEqual(lines.at(-1), 'end');
+  assert.strictEqual(lines.length - 2, await page.evaluate(() => sent.count));
+  assert.ok(fs.readFileSync(path.join(folder, 'icons', `${revision}-0.png`)).subarray(1, 4).equals(Buffer.from('PNG')));
+  // The game's side: say where the player is, then that the icons are up.
+  let n = 1000;
+  let screen = 'play';
+  const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
+  await page.waitForFunction(() => playing);
+  // Only the minimap shows the player: over the game, an arrow on the big map would float in mid-air.
+  assert.ok(await page.isVisible('#mini .player'));
+  assert.ok(!(await page.isVisible('#map .player')));
+  assert.ok(await page.isVisible('#mini-map'));
+  screen = 'menu';
+  await page.waitForSelector('#mini', { state: 'hidden' });
+  screen = 'play';
+  await page.waitForSelector('#mini', { state: 'visible' });
+  assert.strictEqual(await native(), false);
+  fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} failed end\n`);
+  await page.waitForFunction(() => shown && !shown.ok);
+  assert.strictEqual(await native(), false);
+  fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} ok end\n`);
+  await page.waitForSelector('body.native', { state: 'attached' });
+  // The game closes, so its markers are gone and ours come back.
+  clearInterval(alive);
+  await page.waitForSelector('body:not(.native)', { state: 'attached', timeout: 6000 });
+  await page.click('#mode-own');
+  await page.waitForTimeout(600);
+  assert.strictEqual(read().length, 2);
+});
+
+test('recipes can be searched, followed to their ingredients, and opened alone over the game', async () => {
+  await page.click('#recipes-toggle');
+  await page.fill('#recipe-search', 'bronze sword');
+  assert.strictEqual(await page.locator('#recipe-grid .card b').first().textContent(), 'Bronze Sword');
+  await page.locator('#recipe-grid .card').first().click();
+  assert.match(await page.textContent('#recipe-detail'), /Blacksmith's Bench.*60 Artisan XP.*8Bronze Bar.*4Leather/s);
+  await shot('recipe');
+  await page.click('.mat:has-text("Bronze Bar")');
+  assert.match(await page.textContent('#recipe-detail h3'), /Bronze Bar/);
+  assert.match(await page.textContent('#recipe-detail h4'), /Used to make \d+/);
+  await page.click('#recipe-back');
+  assert.match(await page.textContent('#recipe-detail h3'), /Bronze Sword/);
+  await page.click('#recipe-back');
+  await page.fill('#recipe-search', '');
+  await page.click('#recipe-categories button:has-text("Buildings")');
+  await page.locator('#recipe-body').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await page.waitForFunction(() => document.querySelectorAll('#recipe-grid .card').length > 90);
+  await shot('recipes');
+  await page.click('#recipe-close');
+  assert.ok(!(await page.isVisible('#recipes')));
+
+  // While playing, the shortcut opens just this window, and closing it goes back to playing.
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+R')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.waitForSelector('body.peek');
+  assert.ok(await page.isVisible('#recipes'));
+  for (const id of ['#panel', '#bar', '#map']) assert.ok(!(await page.isVisible(id)), id);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('body.locked:not(.peek)');
+  assert.ok(!(await page.isVisible('#recipes')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
+test('markers follow the game map as it moves, zooms and closes', async () => {
+  await app.evaluate(async ({ BrowserWindow, screen }, file) => {
+    const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, focusable: false });
+    globalThis.fake = w;
+    await w.loadFile(file);
+    await w.webContents.executeJavaScript('loaded');
+    BrowserWindow.getAllWindows().find((x) => x !== w).moveTop();
+  }, path.join(__dirname, 'game.html'));
+  const place = (...v) => app.evaluate((_e, args) => globalThis.fake.webContents.executeJavaScript(`place(${args})`), v);
+  // How far a known spot's marker is from where the fake game shows it, in pixels.
+  const spot = [4300, 4300];
+  const error = ([scale, x, y]) => page.evaluate(([mx, my, s, ox, oy]) => {
+    if (document.body.classList.contains('searching')) return Infinity;
+    const p = map.latLngToContainerPoint(crs.pointToLatLng(L.point(mx, my).multiplyBy(384 / 8208), 0));
+    return Math.hypot(p.x - (mx * s + ox), p.y - (my * s + oy));
+  }, [...spot, scale, x, y]);
+  const settle = async (v, ms) => {
+    const t = Date.now();
+    let e;
+    do { await page.waitForTimeout(40); e = await error(v); } while (e > 6 && Date.now() - t < ms);
+    assert.ok(e <= 6, `off by ${e} px at ${v}`);
+    return Date.now() - t;
+  };
+  await page.evaluate(() => { settings.follow = true; settings.mini.hideInMenus = false; showInMenu(); for (const e of entries.slice(0, 12)) enable(e); });
+  await page.click('#mode-game');
+  // With the list open, the mouse belongs to the game except over our own controls.
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake);
+    const set = w.setIgnoreMouseEvents.bind(w);
+    w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring = v; set(v, o); };
+  });
+  const ignoring = async (x, y) => { await page.mouse.move(x, y); await page.waitForTimeout(80); return app.evaluate(() => globalThis.ignoring); };
+  // On a small screen the minimap can be anywhere, so look for a spot with none of our controls.
+  const free = await page.evaluate(() => {
+    for (let y = innerHeight - 20; y > 0; y -= 20) {
+      for (let x = 360; x < innerWidth; x += 20) {
+        if (!document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #hint')) return [x, y];
+      }
+    }
+    return null;
+  });
+  assert.strictEqual(await ignoring(...free), true);
+  assert.strictEqual(await ignoring(100, 300), false);
+  // The minimap is only there while the game's map is closed.
+  await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
+  await page.waitForSelector('body.searching:not(.tracking)', { state: 'attached', timeout: 5000 });
+  await page.waitForTimeout(1500);
+  const small = await page.locator('#mini-map').boundingBox();
+  assert.strictEqual(await ignoring(free[0] + 5, free[1]), true);
+  assert.strictEqual(await ignoring(small.x + 30, small.y + 30), false);
+  assert.strictEqual(await ignoring(...free), true);
+  // Only Windows can keep our own list out of the picture of the screen, so elsewhere hide it.
+  const windows = process.platform === 'win32';
+  if (!windows) await page.evaluate(() => overlay.lock());
+  let v = [0.6, -2000, -2200];
+  await place(...v);
+  const times = [await settle(v, 15000)];
+  for (let i = 0; i < 12; i++) {
+    v = [0.6, v[1] + 25, v[2] + 15];
+    await place(...v);
+    await page.waitForTimeout(30);
+  }
+  times.push(await settle(v, 3000));
+  await shot('following');
+
+  // Drag steadily at 500 px a second and see how far behind the markers are, in time.
+  // One drag alone varies with what else the computer is doing, so take the middle of three.
+  const dragLag = async () => {
+    const drag = { t0: Date.now() + 300, x: v[1], y: v[2] };
+    const moving = app.evaluate((_e, d) => globalThis.fake.webContents.executeJavaScript(
+      `new Promise((done) => { const f = () => { const t = Math.min(1500, Math.max(0, Date.now() - ${d.t0})); place(0.6, ${d.x} - t * 0.4, ${d.y} - t * 0.3); if (t < 1500) requestAnimationFrame(f); else done(); }; f(); })`), drag);
+    const lag = await page.evaluate(([mx, my, d]) => new Promise((done) => {
+      const late = [];
+      const step = () => {
+        const t = Date.now() - d.t0;
+        if (t > 1400) { done(late.sort((a, b) => a - b)); return; }
+        if (t > 400) {
+          const p = map.latLngToContainerPoint(crs.pointToLatLng(L.point(mx, my).multiplyBy(384 / 8208), 0));
+          // Along the direction of travel, how long ago was the map where the marker is now?
+          const dx = mx * 0.6 + d.x - t * 0.4 - p.x;
+          const dy = my * 0.6 + d.y - t * 0.3 - p.y;
+          late.push(-(dx * 0.4 + dy * 0.3) / 0.25);
+        }
+        requestAnimationFrame(step);
+      };
+      step();
+    }), [...spot, drag]);
+    await moving;
+    v = [0.6, drag.x - 600, drag.y - 450];
+    times.push(await settle(v, 3000));
+    v = [0.6, drag.x, drag.y];
+    await place(...v);
+    times.push(await settle(v, 3000));
+    return Math.round(lag[Math.floor(lag.length / 2)]);
+  };
+  const middle = async () => {
+    const all = [await dragLag(), await dragLag(), await dragLag()];
+    console.log(`marker lag while dragging, ms: ${all}`);
+    return all.sort((m, n) => m - n)[1];
+  };
+  const lagOpen = await middle();
+  if (windows) {
+    console.log('and with the list closed:');
+    await page.evaluate(() => overlay.lock());
+    await middle();
+    await app.evaluate(({ app: a }) => a.emit('second-instance'));
+    await page.waitForSelector('body:not(.locked)');
+  }
+  // GitHub's Windows computers have no graphics card, and the same version has measured 141 to 495 ms on them.
+  // There, only catch following that has stopped working. The real limit applies everywhere else.
+  assert.ok(Math.abs(lagOpen) < (process.env.CI ? 1000 : 150), `${lagOpen} ms behind`);
+  for (const next of [[0.5, -1600, -1800], [0.35, -1000, -1200], [0.9, -3300, -3500], [0.12, 100, 0]]) {
+    await place(...next);
+    times.push(await settle(next, 5000));
+  }
+  await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
+  await page.waitForSelector('body.searching', { state: 'attached', timeout: 5000 });
+  console.log(`settled after ms: ${times}`);
+  await app.evaluate(() => globalThis.fake.destroy());
+  if (!windows) await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
+test('stays responsive with everything switched on', async () => {
+  await page.click('#mode-own');
+  const ms = await page.evaluate(async () => {
+    const t = performance.now();
+    for (const e of entries) if (e.points.length) enable(e);
+    map.setView([60000, 100000], 2, { animate: false });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return performance.now() - t;
+  });
+  assert.ok(ms < 5000, `took ${ms} ms`);
+  await page.waitForTimeout(1500);
+  await shot('everything');
+});

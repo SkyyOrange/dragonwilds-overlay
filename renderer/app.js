@@ -1,0 +1,765 @@
+/* global L, Align, Follow, Minimap, Recipes, overlay */
+const $ = (id) => document.getElementById(id);
+const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
+const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
+const SHAPES = { // drawn in a -1..1 box
+  resources: null, // circle
+  mobs: [[0, -1.15], [1.15, 0], [0, 1.15], [-1.15, 0]],
+  places: [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]],
+  quests: Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 0.6 : 1.35;
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  }),
+};
+
+// ---- Map -----------------------------------------------------------------
+// Same projection as the wiki's own Dragonwilds map, so its tiles and coordinates line up.
+const UNITS = 420000;
+const OFFSET = { x: 11075, y: 100800 + 16885 };
+const SCALE = 384 / UNITS; // the whole map is 384 pixels wide at zoom 0
+const crs = L.extend({}, L.CRS.Simple, {
+  projection: L.Projection.LonLat,
+  transformation: new L.Transformation(SCALE, SCALE * OFFSET.x, SCALE, SCALE * OFFSET.y),
+});
+const WORLD = L.latLngBounds([-OFFSET.y, -OFFSET.x], [UNITS - OFFSET.y, UNITS - OFFSET.x]);
+
+const map = L.map('map', {
+  crs, minZoom: -1, maxZoom: 8, zoomSnap: 0, wheelPxPerZoomLevel: 100,
+  zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false,
+});
+const tiles = () => L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
+  bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
+});
+tiles().addTo(map);
+const canvas = L.canvas({ padding: 0.3 });
+
+const Mark = L.CircleMarker.extend({
+  _updatePath() {
+    const r = this._renderer;
+    if (!r._drawing || this._empty()) return;
+    const { x, y } = this._point;
+    const picture = badge(this.options.icon, this.options.color, this.options.group, this._radius);
+    r._ctx.drawImage(picture, x - picture.half, y - picture.half, picture.half * 2, picture.half * 2);
+  },
+});
+
+// ---- Icons ---------------------------------------------------------------
+let icons; // { cell, columns, where }
+const sheet = new Image();
+const badges = new Map();
+
+function trace(ctx, group, x, y, size) {
+  const shape = SHAPES[group];
+  ctx.beginPath();
+  if (shape) {
+    for (const [dx, dy] of shape) ctx.lineTo(x + dx * size, y + dy * size);
+    ctx.closePath();
+  } else ctx.arc(x, y, size, 0, Math.PI * 2);
+}
+
+// One marker picture, drawn once per size and colour and then stamped for every location.
+function badge(icon, color, group, radius) {
+  const key = `${icon}|${color}|${group}|${radius}`;
+  if (badges.has(key)) return badges.get(key);
+  if (badges.size > 400) badges.clear();
+  const half = Math.ceil(radius + 3);
+  const dpr = window.devicePixelRatio || 1;
+  const c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(half * 2 * dpr);
+  c.half = half;
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.lineJoin = 'round';
+  if (icon == null) {
+    // No picture for this one, so a plain coloured shape stands in.
+    trace(ctx, group, half, half, radius * 0.7);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(12,16,13,.85)';
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(half, half, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#e4dac3';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const size = radius * 1.7;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sheet, (icon % icons.columns) * icons.cell, Math.floor(icon / icons.columns) * icons.cell, icons.cell, icons.cell,
+      half - size / 2, half - size / 2, size, size);
+    ctx.restore();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(12,16,13,.85)';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  badges.set(key, c);
+  return c;
+}
+
+// ---- State ---------------------------------------------------------------
+let settings;
+let entries = []; // one per resource, mob, quest or place type
+let tab = 'resources';
+let expanded = null;
+let aligning = null;
+let visible = true;
+let following = false;
+const active = new Map(); // id -> { layer, color }
+
+const badgeRadius = (zoom) => Math.round(Math.max(8, Math.min(15, 6 + zoom * 2)) * settings.markerSize);
+const markRadius = () => badgeRadius(map.getZoom());
+let mini;
+
+function tooltip(entry, [, , label, desc]) {
+  const el = document.createElement('div');
+  const b = document.createElement('b');
+  b.textContent = label || entry.name;
+  el.append(b);
+  const lines = [label && label !== entry.name ? entry.name : '', desc && desc !== label ? desc : ''].filter(Boolean);
+  for (const text of lines) {
+    const s = document.createElement('span');
+    s.textContent = text;
+    el.append(s, document.createElement('br'));
+  }
+  return el;
+}
+
+function enable(entry) {
+  if (active.has(entry.id)) return;
+  const uses = PALETTE.map((c) => [...active.values()].filter((a) => a.color === c).length);
+  const color = PALETTE[uses.indexOf(Math.min(...uses))];
+  const radius = markRadius();
+  const layer = L.featureGroup(entry.points.map((p) => {
+    const mark = new Mark([p[1], p[0]], { renderer: canvas, radius, color, group: entry.group, icon: entry.icon });
+    mark.point = p;
+    return mark;
+  }));
+  layer.bindTooltip((mark) => tooltip(entry, mark.point), { sticky: true, direction: 'top', offset: [0, -8] });
+  layer.addTo(map);
+  active.set(entry.id, { layer, color });
+  mini.add(entry, color, (p) => tooltip(entry, p));
+  sendToGame();
+}
+
+function disable(id) {
+  active.get(id)?.layer.remove();
+  active.delete(id);
+  mini.remove(id);
+  sendToGame();
+}
+
+function saveEnabled() {
+  overlay.setSettings({ enabled: [...active.keys()] });
+}
+
+let lastRadius;
+function resizeMarks() {
+  const r = markRadius();
+  if (r === lastRadius) return;
+  lastRadius = r;
+  for (const { layer } of active.values()) layer.eachLayer((m) => m.setRadius(r));
+}
+
+// ---- List ----------------------------------------------------------------
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function swatch(entry) {
+  if (entry.icon != null) {
+    const pic = el('span', { className: 'pic' });
+    pic.style.backgroundPosition = `${-(entry.icon % icons.columns) * 24}px ${-Math.floor(entry.icon / icons.columns) * 24}px`;
+    return pic;
+  }
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '-1.6 -1.6 3.2 3.2');
+  svg.setAttribute('class', 'swatch');
+  const path = document.createElementNS(ns, 'path');
+  const shape = SHAPES[entry.group];
+  path.setAttribute('d', shape ? `M${shape.map((p) => p.join(' ')).join('L')}Z` : 'M-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0Z');
+  path.setAttribute('vector-effect', 'non-scaling-stroke');
+  svg.append(path);
+  return svg;
+}
+
+function row(entry) {
+  const box = el('input', { type: 'checkbox', checked: active.has(entry.id), disabled: !entry.points.length });
+  const count = el('span', { className: 'count', textContent: entry.points.length || 'not mapped' });
+  const label = el('label', { className: 'row' }, box, swatch(entry), el('span', { className: 'name', textContent: entry.name }), count);
+  const paint = () => label.style.setProperty('--c', active.get(entry.id)?.color ?? 'transparent');
+  paint();
+  box.addEventListener('change', () => {
+    if (box.checked) enable(entry);
+    else disable(entry.id);
+    paint();
+    showCount();
+    saveEnabled();
+  });
+  if (entry.group !== 'quests') return label;
+
+  const open = expanded === entry.id;
+  const more = el('button', { className: 'more', textContent: open ? 'Less' : 'Details' });
+  more.setAttribute('aria-expanded', open);
+  more.addEventListener('click', (e) => {
+    e.preventDefault();
+    expanded = open ? null : entry.id;
+    renderList();
+  });
+  label.append(more);
+  const wrap = el('div', { className: 'quest' }, label);
+  if (open) {
+    const about = el('div', { className: 'about' });
+    if (entry.start) about.append(el('p', {}, el('b', { textContent: 'Start: ' }), entry.start));
+    if (entry.needs) about.append(el('p', {}, el('b', { textContent: 'Needs: ' }), entry.needs));
+    const links = el('div');
+    if (entry.points.length) {
+      const go = el('button', { className: 'link', textContent: 'Show on map' });
+      go.addEventListener('click', () => {
+        enable(entry);
+        saveEnabled();
+        map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { paddingTopLeft: [380, 90], paddingBottomRight: [60, 60], maxZoom: 4 });
+        renderList();
+      });
+      links.append(go);
+    }
+    const wiki = el('button', { className: 'link', textContent: 'Wiki guide' });
+    wiki.addEventListener('click', () => overlay.openWiki(entry.page));
+    links.append(wiki);
+    about.append(links);
+    wrap.append(about);
+  }
+  return wrap;
+}
+
+function renderList() {
+  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = words.length
+    ? entries.filter((e) => words.every((w) => e.text.includes(w)))
+    : entries.filter((e) => e.group === tab);
+  const list = $('list');
+  const top = list.scrollTop;
+  list.replaceChildren();
+  let heading = '';
+  for (const e of found) {
+    const title = words.length ? GROUPS.find((g) => g[0] === e.group)[1] : e.section;
+    if (title !== heading) list.append(el('h3', { textContent: title }));
+    heading = title;
+    list.append(row(e));
+  }
+  if (!found.length) list.append(el('p', { className: 'empty', textContent: 'Nothing matches. Try a shorter word, such as "iron" or "goblin".' }));
+  list.scrollTop = top;
+  for (const b of $('tabs').children) b.setAttribute('aria-selected', !words.length && b.dataset.group === tab);
+  showCount();
+}
+
+function showCount() {
+  const n = active.size;
+  $('shown').textContent = n ? `${n} shown on map` : 'Choose what to show on the map';
+  $('clear').hidden = !n;
+}
+
+// ---- Overlay map or game map ---------------------------------------------
+let saveTimer;
+function rememberView() {
+  if (aligning || following) return;
+  clearTimeout(saveTimer);
+  const c = map.getCenter();
+  settings.views[settings.mode] = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
+  saveTimer = setTimeout(() => overlay.setSettings({ views: settings.views }), 400);
+}
+
+function applyView() {
+  const v = settings.views[settings.mode] ?? settings.views.own;
+  if (v) map.setView([v.lat, v.lng], v.zoom, { animate: false });
+  // Keep the whole map clear of the list, which matters on smaller screens.
+  else map.fitBounds(WORLD, { animate: false, paddingTopLeft: [362, 0] });
+}
+
+function setMode(mode) {
+  settings.mode = mode;
+  overlay.setSettings({ mode });
+  document.body.classList.toggle('game', mode === 'game');
+  $('mode-own').setAttribute('aria-checked', mode === 'own');
+  $('mode-game').setAttribute('aria-checked', mode === 'game');
+  $('opacity-label').hidden = mode === 'game';
+  updateFollow();
+  applyView();
+}
+
+// ---- Mouse ---------------------------------------------------------------
+// Over the game's map, everything except our own controls lets the mouse through to the game.
+let through = false;
+let peeking = false; // only the recipe window is open, over the game
+let holding = false; // a button went down on one of our controls
+
+function setThrough(value) {
+  if (value === through) return;
+  through = value;
+  overlay.mouseThrough(value);
+}
+
+function checkMouse(x, y) {
+  if (document.body.classList.contains('locked')) return;
+  const ours = (!following && !peeking) || document.querySelector('dialog[open]')
+    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #recipes');
+  if (!holding) setThrough(!ours);
+}
+addEventListener('mousemove', (e) => checkMouse(e.clientX, e.clientY), true);
+addEventListener('pointerdown', () => { holding = true; }, true);
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
+
+// ---- Player --------------------------------------------------------------
+const arrows = [];
+
+let hasMod = false;
+let inMenu = false; // or in no world at all, such as at the game's main menu
+const showInMenu = () => document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
+let playing = false; // the mod is running and in a world
+
+function showPlayer(where) {
+  playing = !!where;
+  if (where) hasMod = true;
+  inMenu = where ? where.menu : hasMod;
+  $('mod-old').hidden = !where?.old;
+  showInMenu();
+  showNative();
+  mini.setPlayer(where);
+  if (!where) { for (const a of arrows.splice(0)) a.remove(); return; }
+  if (!arrows.length) {
+    for (const m of [map, mini.map]) {
+      arrows.push(L.marker([0, 0], {
+        interactive: false, zIndexOffset: 1000,
+        icon: L.divIcon({ className: 'player', iconSize: [26, 26], html: '<svg viewBox="-13 -13 26 26"><path d="M11 0L-8 8L-4 0L-8 -8Z"/></svg>' }),
+      }).addTo(m));
+    }
+  }
+  for (const a of arrows) {
+    a.setLatLng([where.y, where.x]);
+    // The game counts degrees clockwise from east, the same as CSS.
+    a.getElement().firstChild.style.transform = `rotate(${where.yaw}deg)`;
+  }
+}
+
+// ---- Letting the game draw the markers -----------------------------------------
+let sent = null; // what the mod was last asked to show: { revision, count }
+let shown = null; // its latest answer
+let sending;
+
+function sendToGame() {
+  clearTimeout(sending);
+  sending = setTimeout(async () => {
+    const want = settings.native && settings.mode === 'game' && visible && !aligning;
+    const list = want ? entries.filter((e) => active.has(e.id)) : [];
+    if (!list.length && sent && !sent.count) return;
+    sent = null;
+    showNative();
+    const points = list.flatMap((e, i) => e.points.map((p) => [i, p[0], p[1]]));
+    const revision = await overlay.setGameIcons({
+      size: Math.round(28 * settings.markerSize),
+      pictures: list.map((e) => badge(e.icon, active.get(e.id).color, e.group, 20).toDataURL()),
+      points,
+    });
+    sent = { revision, count: points.length };
+    showNative();
+  }, 300);
+}
+
+function showNative() {
+  const answered = sent?.count > 0 && shown?.revision === sent.revision;
+  const works = playing && answered && shown.ok;
+  document.body.classList.toggle('native', works);
+  $('native-state').textContent = !settings.native || !playing ? ''
+    : works ? 'The game is drawing the markers.'
+      : answered ? 'The game couldn\'t draw them, so the overlay does.'
+        : sent?.count && sent.revision === null ? 'Too many markers for the game, so the overlay draws them.' : '';
+}
+
+// ---- Following the game's map ----------------------------------------------
+const MAP_PIXELS = 8208; // width of the picture data/map-index.bin was made from
+
+function canMove(value) {
+  for (const h of [map.dragging, map.scrollWheelZoom]) value ? h.enable() : h.disable();
+}
+
+function updateFollow() {
+  const want = settings.mode === 'game' && settings.follow && visible && !aligning;
+  $('align').hidden = settings.mode === 'own' || settings.follow;
+  sendToGame();
+  if (want === following) return;
+  following = want;
+  document.body.classList.toggle('searching', want);
+  if (!want) { document.body.classList.remove('tracking'); if (!peeking) setThrough(false); }
+  canMove(!want); // the game's map decides the view
+  motion = null;
+  if (!want) { Follow.stop(); hint(''); return; }
+  hint("Open the game's map. Your markers appear on it and move with it. You can use the game and this list together.");
+  Follow.start(placeOnGameMap).catch((e) => followFailed(e.message));
+}
+
+function followFailed(message) {
+  console.error('Following stopped:', message);
+  settings.follow = false; // not saved, so the next start tries again
+  $('follow').checked = false;
+  updateFollow();
+  hint('The overlay couldn\'t watch the screen for the game\'s map. Use "Line up" to place the markers yourself.', true);
+}
+
+// A frame is already a little old when its answer arrives. While the map is being dragged,
+// the markers are drawn where it should be by now instead of where it was.
+const SCREEN_DELAY = 25; // ms for the screen to be captured and for our own drawing to appear
+const COAST = 90; // ms to keep going without news before settling on the last known place
+let motion = null; // { view, width, at, vx, vy }
+let coasting = 0;
+
+function placeOnGameMap({ view, width, at, error }) {
+  if (error) { followFailed(error); return; }
+  document.body.classList.toggle('searching', !view);
+  document.body.classList.toggle('tracking', !!view);
+  if (!view) { motion = null; return; }
+  hint('');
+  let vx = 0;
+  let vy = 0;
+  const before = motion;
+  const dt = before ? at - before.at : 0;
+  if (dt > 0 && dt < 200 && Math.abs(view.scale / before.view.scale - 1) < 0.004) {
+    const dx = view.x - before.view.x;
+    const dy = view.y - before.view.y;
+    if (Math.hypot(dx, dy) > 1) {
+      // Trust a new direction only halfway until a second frame confirms it.
+      const same = dx * before.vx + dy * before.vy > 0;
+      vx = same ? (dx / dt + before.vx) / 2 : dx / dt / 2;
+      vy = same ? (dy / dt + before.vy) / 2 : dy / dt / 2;
+    }
+  }
+  motion = { view, width, at, vx, vy };
+  drawMotion();
+}
+
+function drawMotion() {
+  cancelAnimationFrame(coasting);
+  if (!motion || !following) return;
+  const { view, width, at, vx, vy } = motion;
+  const age = performance.now() - at + SCREEN_DELAY;
+  const moving = (vx || vy) && age < COAST + SCREEN_DELAY;
+  const ahead = moving ? age : 0;
+  const css = innerWidth / width;
+  const placed = {
+    scale: (view.scale * css * MAP_PIXELS) / 384,
+    offset: { x: (view.x + vx * ahead) * css, y: (view.y + vy * ahead) * css },
+  };
+  const centre = crs.pointToLatLng(L.point(Align.centre(placed, map.getSize())), 0);
+  const zoom = Math.log2(placed.scale);
+  // Skip tiny wobble so still markers look still.
+  const moved = map.latLngToContainerPoint(centre).distanceTo(map.getSize().divideBy(2));
+  if (moved >= 1.5 || Math.abs(zoom - map.getZoom()) >= 0.003) map.setView(centre, zoom, { animate: false });
+  if (moving) coasting = requestAnimationFrame(drawMotion);
+}
+
+function hint(text, bad = false, ms = 0) {
+  clearTimeout(hint.timer);
+  $('hint').textContent = text;
+  $('hint').classList.toggle('bad', bad);
+  $('hint').hidden = !text;
+  if (ms) hint.timer = setTimeout(() => hint(''), ms);
+}
+
+const STEPS = [
+  'Step 1 of 4. Click a place you can also see on the game\'s map. Drag and scroll to find one. Esc cancels.',
+  'Step 2 of 4. Click that same place on the game\'s map.',
+  'Step 3 of 4. Click a second place, far from the first.',
+  'Step 4 of 4. Click that second place on the game\'s map.',
+];
+
+function startAlign() {
+  aligning = { picks: [] };
+  updateFollow();
+  document.body.classList.add('aligning');
+  alignStep();
+}
+
+function alignStep() {
+  const n = aligning.picks.length;
+  const onOurs = n % 2 === 0;
+  // Our map for the odd steps, a clear view of the game for the even ones.
+  document.body.classList.toggle('game', !onOurs);
+  if (onOurs) {
+    const v = settings.views.own;
+    if (v) map.setView([v.lat, v.lng], v.zoom, { animate: false });
+    else map.fitBounds(WORLD, { animate: false });
+  }
+  for (const h of [map.dragging, map.scrollWheelZoom]) onOurs ? h.enable() : h.disable();
+  $('map').querySelector('.leaflet-overlay-pane').hidden = !onOurs;
+  hint(STEPS[n]);
+}
+
+map.on('click', (e) => {
+  if (!aligning) return;
+  const onOurs = aligning.picks.length % 2 === 0;
+  aligning.picks.push(onOurs ? crs.latLngToPoint(e.latlng, 0) : e.containerPoint);
+  if (aligning.picks.length < 4) { alignStep(); return; }
+  const [m1, s1, m2, s2] = aligning.picks;
+  const found = Align.solve({ map: m1, screen: s1 }, { map: m2, screen: s2 });
+  endAlign();
+  if (found.error) {
+    hint(found.error === 'close'
+      ? 'Those two places were too close together. Choose "Line up" and pick two that are further apart.'
+      : 'Those clicks don\'t match the same two places. Choose "Line up" to try again.', true, 9000);
+    return;
+  }
+  const c = crs.pointToLatLng(L.point(Align.centre(found, map.getSize())), 0);
+  map.setView(c, found.zoom, { animate: false });
+  rememberView();
+  hint('Lined up. If you move the game\'s map, drag the markers to match, or line up again.', false, 9000);
+});
+
+function endAlign() {
+  aligning = null;
+  document.body.classList.remove('aligning');
+  map.dragging.enable();
+  map.scrollWheelZoom.enable();
+  $('map').querySelector('.leaflet-overlay-pane').hidden = false;
+  hint('');
+  setMode('game');
+}
+
+// ---- Settings ------------------------------------------------------------
+const KEY_NAMES = {
+  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
+};
+
+function showKeys() {
+  $('toggle-key').textContent = settings.toggleKey;
+  $('lock-key').textContent = settings.lockKey;
+  for (const b of $('keys').querySelectorAll('button')) b.textContent = settings[b.dataset.key] || 'Off';
+}
+
+// Turns a key press into the shortcut names Electron understands.
+function shortcutFrom(e) {
+  let key = null;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
+  else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.code)) key = e.code;
+  if (!key) return null;
+  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+  // A bare letter or number would stop that key working in the game.
+  if (key.length === 1 && !e.ctrlKey && !e.altKey) return null;
+  return [...mods, key].join('+');
+}
+
+function captureKey(button, name) {
+  const message = $('key-message');
+  const say = (text, bad) => { message.textContent = text; message.classList.toggle('bad', !!bad); };
+  overlay.pauseKeys();
+  button.textContent = 'Press keys';
+  // Without these two there might be no way back to the overlay.
+  const needed = name === 'toggleKey' || name === 'lockKey';
+  say(`Use Ctrl or Alt with a letter, or a function key. Esc cancels.${needed ? '' : ' Backspace turns it off.'}`);
+  const finish = async (value) => {
+    removeEventListener('keydown', onKey, true);
+    button.removeEventListener('blur', cancel);
+    const wanted = value ?? settings[name];
+    const res = await overlay.setKey(name, wanted);
+    settings[name] = res.key;
+    showKeys();
+    if (!res.ok) say(`${wanted} is already in use. Try another.`, true);
+    else say(value === null ? 'Not changed.' : 'Saved.');
+  };
+  const cancel = () => finish(null);
+  const onKey = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') finish(null);
+    else if (e.key === 'Backspace' && !needed) finish('');
+    else {
+      const value = shortcutFrom(e);
+      if (value) finish(value);
+    }
+  };
+  addEventListener('keydown', onKey, true);
+  button.addEventListener('blur', cancel);
+}
+
+// ---- Start ---------------------------------------------------------------
+async function init() {
+  const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
+  settings = saved;
+  icons = data.icons;
+  sheet.src = '../data/icons.png';
+  await sheet.decode();
+  const iconFor = (e) => icons.where[e.group === 'quests' ? `quest:${e.kind === 'primary' ? 'primary' : 'secondary'}` : e.name];
+  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Treasure'];
+  const quests = data.quests.map((q) => ({ ...q, group: 'quests', section: q.kind === 'primary' ? 'Main quests' : 'Side quests' }));
+  const order = (e) => GROUPS.findIndex((g) => g[0] === e.group) * 100 + SECTION_ORDER.indexOf(e.section);
+  entries = [...data.types, ...quests]
+    .map((e) => ({
+      ...e,
+      icon: iconFor(e),
+      id: `${e.group === 'quests' ? 'quest' : 'type'}:${e.name}`,
+      text: [e.name, e.section, ...(e.group === 'quests' ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
+    }))
+    .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
+
+  for (const [group, title] of GROUPS) {
+    const b = el('button', { textContent: title });
+    b.dataset.group = group;
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => { tab = group; $('search').value = ''; $('list').scrollTop = 0; renderList(); });
+    $('tabs').append(b);
+  }
+
+  let saveMini;
+  mini = Minimap.create({
+    crs, tiles, Mark, badgeRadius,
+    save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
+  }, settings.mini);
+  const showMini = (value) => {
+    mini.setOn(value);
+    $('mini-toggle').setAttribute('aria-pressed', value);
+    overlay.setSettings({ mini: settings.mini });
+  };
+  $('mini-toggle').setAttribute('aria-pressed', settings.mini.on);
+  $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
+  $('mini-close').addEventListener('click', () => showMini(false));
+  overlay.onPosition(showPlayer);
+  hasMod = data.hasMod;
+  showPlayer(null);
+
+  // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
+  const recipes = Recipes.create(data.recipes, {
+    openWiki: overlay.openWiki,
+    close: () => showRecipes(false),
+    findOnMap(name) {
+      const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
+      return entry && (() => {
+        if (peeking) overlay.show();
+        showRecipes(false);
+        enable(entry);
+        saveEnabled();
+        renderList();
+        if (settings.mode === 'own') map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { maxZoom: 4, animate: false, paddingTopLeft: [362, 80], paddingBottomRight: [40, 40] });
+      });
+    },
+  });
+  const showRecipes = (value) => {
+    if (!value && peeking) { overlay.endPeek(); return; }
+    recipes.show(value);
+    $('recipes-toggle').setAttribute('aria-pressed', value);
+  };
+  $('recipes-toggle').addEventListener('click', () => showRecipes(!recipes.shown));
+  overlay.onPeek((value) => {
+    peeking = value;
+    document.body.classList.toggle('peek', value);
+    recipes.show(value);
+    $('recipes-toggle').setAttribute('aria-pressed', value);
+  });
+
+  setMode(settings.mode);
+  const byId = new Map(entries.map((e) => [e.id, e]));
+  for (const id of settings.enabled) if (byId.has(id)) enable(byId.get(id));
+  renderList();
+  for (const [name, text] of Object.entries(KEY_NAMES)) {
+    const b = el('button', { className: 'key' });
+    b.dataset.key = name;
+    b.addEventListener('click', () => captureKey(b, name));
+    $('keys').append(el('label', {}, text, b));
+  }
+  showKeys();
+  overlay.onKey((name) => {
+    if (name === 'recipesKey') showRecipes(!recipes.shown);
+    else if (name === 'miniKey') showMini(!settings.mini.on);
+    else if (name === 'modeKey') { if (!aligning) setMode(settings.mode === 'own' ? 'game' : 'own'); }
+    else if (name === 'followKey') mini.setFollow(!settings.mini.follow);
+    else mini.map.setZoom(mini.map.getZoom() + (name === 'zoomInKey' ? 0.5 : -0.5), { animate: false });
+  });
+  $('data-date').textContent = data.generated;
+
+  map.on('moveend', rememberView);
+  map.on('zoomend', resizeMarks);
+
+  const setAlpha = (v) => document.documentElement.style.setProperty('--map-alpha', v);
+  $('opacity').value = settings.opacity;
+  setAlpha(settings.opacity);
+  $('opacity').addEventListener('input', (e) => setAlpha(e.target.value));
+  $('opacity').addEventListener('change', (e) => overlay.setSettings({ opacity: Number(e.target.value) }));
+  $('marker-size').value = settings.markerSize;
+  $('marker-size').addEventListener('input', (e) => { settings.markerSize = Number(e.target.value); resizeMarks(); mini.resize(); });
+  $('marker-size').addEventListener('change', sendToGame);
+  $('marker-size').addEventListener('change', () => overlay.setSettings({ markerSize: settings.markerSize }));
+
+  $('mini-opacity').value = settings.mini.opacity;
+  $('mini-round').checked = settings.mini.round;
+  $('mini-menus').checked = settings.mini.hideInMenus;
+  $('mini-menus').addEventListener('change', (e) => { settings.mini.hideInMenus = e.target.checked; showInMenu(); });
+  const styleMini = () => {
+    settings.mini.opacity = Number($('mini-opacity').value);
+    settings.mini.round = $('mini-round').checked;
+    if (settings.mini.on) mini.layout();
+  };
+  $('mini-opacity').addEventListener('input', styleMini);
+  $('mini-round').addEventListener('change', styleMini);
+  for (const id of ['mini-opacity', 'mini-round', 'mini-menus']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  $('native').checked = settings.native;
+  $('native').addEventListener('change', (e) => {
+    settings.native = e.target.checked;
+    sendToGame();
+    showNative();
+    overlay.setSettings({ native: settings.native });
+  });
+  overlay.onGameIcons((value) => { shown = value; showNative(); });
+
+  $('search').addEventListener('input', renderList);
+  $('clear').addEventListener('click', () => { for (const id of [...active.keys()]) disable(id); saveEnabled(); renderList(); });
+  $('mode-own').addEventListener('click', () => setMode('own'));
+  $('mode-game').addEventListener('click', () => {
+    const first = !settings.views.game && !settings.follow;
+    setMode('game');
+    if (first) startAlign();
+  });
+  $('follow').checked = settings.follow;
+  $('follow').addEventListener('change', (e) => {
+    settings.follow = e.target.checked;
+    updateFollow();
+    overlay.setSettings({ follow: settings.follow });
+  });
+  // Switching to play hides the window for a moment, so wait before treating it as hidden.
+  let hiding;
+  overlay.onVisible((value) => {
+    clearTimeout(hiding);
+    hiding = setTimeout(() => { visible = value; updateFollow(); }, value ? 0 : 600);
+  });
+  $('align').addEventListener('click', startAlign);
+  $('lock').addEventListener('click', () => overlay.lock());
+  $('hide').addEventListener('click', () => overlay.hide());
+  $('quit').addEventListener('click', () => overlay.quit());
+  $('open-settings').addEventListener('click', () => $('settings').showModal());
+  $('open-credits').addEventListener('click', () => $('credits').showModal());
+  document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
+  overlay.onLocked((value) => {
+    if (value && aligning) endAlign();
+    document.body.classList.toggle('locked', value);
+    through = false; // the main process has just decided who gets the mouse
+    holding = false;
+    // The big map was hidden, so its size needs measuring again.
+    if (!value) map.invalidateSize({ animate: false, pan: false });
+    if (value) document.activeElement?.blur();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (aligning) endAlign();
+    else if (recipes.shown) showRecipes(false);
+    else overlay.hide();
+  });
+  document.body.dataset.ready = 'true';
+}
+init();

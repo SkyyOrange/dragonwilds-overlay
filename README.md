@@ -1,7 +1,62 @@
 # Dragonwilds Overlay
 
-An in-game overlay over the RuneScape: Dragonwilds map, to help find the things you're looking for, plus other features to be decided.
+A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs and quests are. It draws on top of the screen and can watch the screen to see where the game's map is. The app doesn't read or change the game itself, and screen pictures are never saved or sent anywhere. An optional [game mod](mod/README.md) lets the minimap follow you and the game draw the markers on its own map.
 
-**Status:** just started. There is no app code yet, and the tech stack hasn't been chosen.
+## Use it
+
+1. Run `DragonwildsOverlay-0.7.2.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
+3. Press **Alt+M** to show or hide the overlay.
+4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
+
+An internet connection is needed for the map picture. The marker locations are built in.
+
+### Two ways to view
+
+- **Overlay map** shows a full map of Ashenfall over the game.
+- **On game map** puts the markers on the game's own map. Open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it. You can leave the list open: the mouse works on the list when it's over it, and on the game everywhere else.
+
+If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps.
+
+Windows leaves the overlay out of screenshots and recordings, because the overlay hides itself from screen capture so it doesn't see its own markers.
+
+**Alt+L** keeps the overlay up while you play, and all clicks and keys go to the game. **Overlay map** leaves only the minimap. **On game map** leaves the minimap and the markers. Press Alt+L again for the full overlay. 
+
+### Minimap
+
+The minimap shows the same markers as the big map. Drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. Do this before pressing Alt+L, because then the mouse belongs to the game. **Minimap** in the top bar turns it on or off. It hides itself while the game's own map is found on screen.
+
+With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
+
+Under Settings you can make the minimap round or see-through. With the mod it also hides in menus, at the game's main menu, and in build mode if the mod can recognise it.
+
+### Recipes
+
+**Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
+
+### Shortcuts
+
+Every shortcut can be changed under Settings: show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, and recipes. While choosing one, Backspace turns it off, except for the first two.
+
+## Develop
+
+Needs Node.js 22 or newer.
+
+| Command | What it does |
+| --- | --- |
+| `npm ci` then `npm start` | Run the app |
+| `npm test` | Quick tests |
+| `npm run test:app` | Drive the real app (on Linux: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app`) |
+| `npm run update-data` | Refresh locations from the wiki after a game update |
+| `npm run update-icons` | Rebuild the marker icons after `update-data` adds new types |
+| `npm run update-recipes` | Refresh recipes and item pictures from the wiki after a game update (about 1.5 minutes) |
+| `npm run update-map` | Rebuild map recognition data if the game's map picture changes |
+| `npm run dist` | Build the Windows .exe into `dist/` |
 
 Picking this up, as a person or an AI assistant? Read [HANDOVER.md](HANDOVER.md) first.
+
+## Credits and licence
+
+Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The recipes in `data/recipes.json` come from the same wiki under the same licence. The icons in `data/icons.png` and `data/items.png` are game pictures from it. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
+
+Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.

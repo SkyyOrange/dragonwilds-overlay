@@ -1,0 +1,45 @@
+// Reads the player's position from the small text file that the optional game mod keeps up to date.
+// The mod is in mod/DragonwildsOverlay. Without it there is simply no position.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const FILE = path.join(process.env.LOCALAPPDATA || require('node:os').tmpdir(), 'DragonwildsOverlay', 'position.txt');
+const EVERY = 100; // ms
+const STALE = 3000; // ms without a change before the position is dropped
+
+// One line: "x y z yaw count screen end". The screen is "play" or "menu", and the mod before 0.6.0 leaves it out. "end" shows that the whole line was written.
+function parse(text) {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length < 6 || parts.length > 7 || parts.at(-1) !== 'end') return null;
+  const [x, y, z, yaw, count] = parts.slice(0, 5).map(Number);
+  if (![x, y, z, yaw, count].every(Number.isFinite)) return null;
+  // The game reports exactly 0, 0 while a world is still loading.
+  if (x === 0 && y === 0) return null;
+  return { x, y, z, yaw, count, menu: parts[5] === 'menu', old: parts.length === 6 };
+}
+
+function watch(send, file = FILE) {
+  // The mod can't create folders, so make it one to write in.
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let last = null;
+  let changed = 0;
+  let known = false;
+  return setInterval(() => {
+    let now = null;
+    try { now = parse(fs.readFileSync(file, 'utf8')); } catch { /* not there, or being written */ }
+    // The count goes up on every write, so standing still isn't mistaken for the game having closed.
+    if (now && last && now.count !== last.count) {
+      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
+      changed = Date.now();
+      known = true;
+      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, old: now.old });
+    }
+    if (now) last = now;
+    if (known && Date.now() - changed > STALE) { known = false; send(null); }
+  }, EVERY);
+}
+
+// Whether the mod has ever run here, so that no position means no world is loaded.
+const hasMod = (file = FILE) => fs.existsSync(file);
+
+module.exports = { FILE, hasMod, parse, watch };

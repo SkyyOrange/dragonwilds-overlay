@@ -1,0 +1,126 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Align = require('../../src/align');
+const settings = require('../../src/settings');
+
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test('align recovers the scale and position of the game map', () => {
+  const place = (p) => ({ x: p.x * 3 + 120, y: p.y * 3 - 45 });
+  const a = { x: 50, y: 60 };
+  const b = { x: 210, y: 140 };
+  const s = Align.solve({ map: a, screen: place(a) }, { map: b, screen: place(b) });
+  close(s.scale, 3);
+  close(s.zoom, Math.log2(3));
+  close(s.offset.x, 120);
+  close(s.offset.y, -45);
+  const c = Align.centre(s, { x: 1920, y: 1080 });
+  close(place(c).x, 960);
+  close(place(c).y, 540);
+});
+
+test('align refuses picks that are too close or are different places', () => {
+  const at = (x, y) => ({ x, y });
+  assert.strictEqual(Align.solve({ map: at(0, 0), screen: at(0, 0) }, { map: at(5, 5), screen: at(10, 10) }).error, 'close');
+  assert.strictEqual(Align.solve({ map: at(1, 1), screen: at(0, 0) }, { map: at(1, 1), screen: at(500, 0) }).error, 'close');
+  assert.strictEqual(Align.solve({ map: at(0, 0), screen: at(0, 0) }, { map: at(100, 0), screen: at(0, 300) }).error, 'mismatch');
+});
+
+test('settings round-trip, and damaged or odd files fall back safely', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-')), 'settings.json');
+  assert.deepStrictEqual(settings.load(file), settings.DEFAULTS);
+  settings.save(file, { ...settings.DEFAULTS, opacity: 0.5, enabled: ['type:Coal Node'] });
+  assert.strictEqual(settings.load(file).opacity, 0.5);
+  fs.writeFileSync(file, '{"opacity": 99, "enabled": "x", "views": {"own": {"lat": "a"}}, "mode": 4}');
+  const s = settings.load(file);
+  assert.deepStrictEqual([s.opacity, s.enabled, s.views, s.mode], [1, [], {}, 'own']);
+  fs.writeFileSync(file, '{oops');
+  assert.deepStrictEqual(settings.load(file), settings.DEFAULTS);
+});
+
+test('wiki parsing', async () => {
+  const w = await import('../../scripts/wiki-parse.mjs');
+  const { points, skipped } = w.parseMarkers('[{"x":1.4,"y":2},{"x":5,"y":6,"name":"A [[B|C]]"},{"x":-478566,"y":0},{"name":"no position"}]');
+  assert.deepStrictEqual(points, [[1, 2], [5, 6, 'A C']]);
+  assert.strictEqual(skipped, 2);
+  assert.strictEqual(w.mergeName('Treasure Chest (Vestige Chance) (Dowdun Reach)'), 'Treasure Chest');
+  const text = '{{Quest details\n|start = Speak to [[Bob]] in [[Town|the town]].|qtype=secondary\n|req=\n* [[One]]\n* Two\n}}\n{{Map|Bob\'s Cow|zoom=2}}';
+  const maps = new Map([['Bob', [[1, 2]]], ["Bob's Cow", [[3, 4]]]]);
+  const q = w.parseQuest('Q', text, maps, () => ({ cats: [] }), new Set(['Q']));
+  assert.deepStrictEqual([q.start, q.kind, q.needs], ['Speak to Bob in the town.', 'secondary', 'One; Two']);
+  assert.deepStrictEqual(q.points, [[3, 4, "Bob's Cow"], [1, 2, 'Bob']]);
+});
+
+test('shipped data is complete and inside the map', async () => {
+  const { BOUNDS } = await import('../../scripts/wiki-parse.mjs');
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/markers.json'), 'utf8'));
+  for (const name of ['Iron Ore Node', 'Coal Node', 'Garou King', 'Kalphite Worker', 'Lodestone']) {
+    assert.ok(data.types.find((t) => t.name === name)?.points.length, name);
+  }
+  assert.ok(data.quests.find((q) => q.name === 'Dragon Slayer').points.length);
+  for (const { name, points } of [...data.types, ...data.quests]) {
+    for (const [x, y] of points) assert.ok(x >= BOUNDS.minX && x <= BOUNDS.maxX && y >= BOUNDS.minY && y <= BOUNDS.maxY, name);
+  }
+  for (const q of data.quests) assert.ok(!/[[\]{}|]/.test(q.start + q.needs), `${q.name} has leftover wiki markup`);
+});
+
+test('track finds the view most matches agree on, and rejects scattered ones', () => {
+  const Track = require('../../src/track');
+  const view = { scale: 0.4, x: -300, y: 120 };
+  let seed = 7;
+  const r = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  const good = Array.from({ length: 20 }, () => { const mx = 1000 + r(2000); const my = r(2000); return { mx, my, sx: mx * 0.4 - 300, sy: my * 0.4 + 120, scale: 0.41, tol: 2.5 }; });
+  const bad = Array.from({ length: 60 }, () => ({ mx: r(8000), my: r(8000), sx: r(960), sy: r(540), scale: 0.4, tol: 2.5 }));
+  const got = Track.solve([...bad, ...good], { minAgree: 10 });
+  for (const k of ['scale', 'x', 'y']) assert.ok(Math.abs(got[k] - view[k]) < 0.01, `${k} ${got[k]}`);
+  assert.strictEqual(Track.solve(bad, { minAgree: 10 }), null);
+});
+
+test('position lines are read only when complete and real', () => {
+  const { parse } = require('../../src/position');
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, menu: false, old: true });
+  assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 menu end\n').menu, true);
+  assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').menu, false);
+  assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').old, false);
+  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', '0.0 0.0 0.0 0.0 4 end', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
+});
+
+test('marker lists for the game are complete, limited, and clean up after themselves', () => {
+  const gamemap = require('../../src/gamemap');
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dwo-'));
+  const pictures = ['data:image/png;base64,AAAA'];
+  const revision = gamemap.send({ size: 28, pictures, points: [[0, 12.34, -5]] }, folder);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8'), `${revision} 28\n0 12.3 -5.0\nend\n`);
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'icons')), [`${revision}-0.png`]);
+  const many = Array.from({ length: gamemap.MOST + 1 }, () => [0, 1, 2]);
+  assert.strictEqual(gamemap.send({ size: 28, pictures, points: many }, folder), null);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8').split('\n').length, 3);
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'icons')), []);
+  assert.deepStrictEqual(gamemap.parseShown('12 3 ok end\n'), { revision: 12, count: 3, ok: true });
+  assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
+});
+
+test('recipes are read from wiki pages, including untidy ones', async () => {
+  const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
+  const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}
+{{Multi Recipe|title1=A|recipe1={{Recipe\n|facility = [[Grill]]\n|skill = Cooking\n|skillxp = {{CookingXP|Pie}}\n|mat1 = Flour|mat1qty = 1,200\n|mat2 = \n|output1 = Pie|output1pic=Pie (Big)|recipe = PLAN: Pie}}}}
+{{Recipe|facility=Grill|mat1=|output1=Pie}}`;
+  assert.deepStrictEqual(xpTemplates(text), ['{{CookingXP|Pie}}']);
+  assert.deepStrictEqual(parseRecipes('Pie', text, new Map([['{{CookingXP|Pie}}', '12']])), [
+    { out: 'Pie', qty: 1, picture: 'Pie (Big)', page: 'Pie', at: 'Grill', skill: 'Cooking', xp: 12, learn: 'PLAN: Pie', mats: [['Flour', 1200]] },
+  ]);
+  assert.deepStrictEqual(parseItem(text), { type: 'Food', group: '', about: 'A pie.', picture: 'Pie.png' });
+  assert.strictEqual(categorise('Food', 'Grill'), 'Food and potions');
+});
+
+test('shipped recipes are complete', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/recipes.json'), 'utf8'));
+  assert.ok(data.recipes.length > 1700);
+  for (const r of data.recipes) {
+    assert.ok(r.out && r.mats.length && r.mats.every(([n, q]) => n && q > 0), r.out);
+    assert.ok(!/[{}|<>]|\[\[/.test([r.out, r.at, r.learn, r.about, ...r.mats.map((m) => m[0])].join(' ')), `${r.out} has leftover wiki markup`);
+  }
+});

@@ -1,0 +1,137 @@
+// The small map: can be moved, resized and zoomed, and follows the player when their position is known.
+/* global L */
+(function () {
+  const SMALLEST = 180;
+  const LARGEST = 900;
+
+  // host: { crs, tiles, Mark, badgeRadius, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
+  function create(host, place) {
+    const box = document.getElementById('mini');
+    const map = L.map('mini-map', {
+      crs: host.crs, minZoom: 0, maxZoom: 7, zoomSnap: 0.25, wheelPxPerZoomLevel: 120,
+      zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
+    });
+    host.tiles().addTo(map);
+    const canvas = L.canvas({ padding: 0.4 });
+    const layers = new Map(); // entry id -> layer
+    let player = null;
+    let radius = 0;
+
+    const markRadius = () => Math.round(host.badgeRadius(map.getZoom()) * 0.85);
+
+    function layout() {
+      place.w = Math.min(Math.max(place.w, SMALLEST), LARGEST, innerWidth);
+      place.h = Math.min(Math.max(place.h, SMALLEST), LARGEST, innerHeight);
+      if (place.round) {
+        // A circle needs a square picture, below the title.
+        const title = document.getElementById('mini-bar').offsetHeight + 8;
+        place.w = Math.min(place.w, innerHeight - title);
+        place.h = place.w + title;
+      }
+      box.classList.toggle('round', place.round);
+      box.style.setProperty('--mini-alpha', place.opacity);
+      // Always leave it fully on screen, whatever the screen's size is today.
+      place.x = Math.min(Math.max(place.x, 0), innerWidth - place.w);
+      place.y = Math.min(Math.max(place.y, 0), innerHeight - place.h);
+      Object.assign(box.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.w}px`, height: `${place.h}px` });
+      map.invalidateSize({ animate: false, pan: false });
+    }
+
+    function drag(handle, move) {
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        e.preventDefault();
+        handle.setPointerCapture(e.pointerId);
+        const start = { ...place, px: e.clientX, py: e.clientY };
+        const centre = map.getCenter();
+        const onMove = (ev) => { move(start, ev.clientX - start.px, ev.clientY - start.py); layout(); map.setView(centre, map.getZoom(), { animate: false }); };
+        const onUp = () => {
+          handle.removeEventListener('pointermove', onMove);
+          handle.removeEventListener('pointerup', onUp);
+          handle.removeEventListener('pointercancel', onUp);
+          host.save();
+        };
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onUp);
+        handle.addEventListener('pointercancel', onUp);
+      });
+    }
+    drag(document.getElementById('mini-bar'), (s, dx, dy) => { place.x = s.x + dx; place.y = s.y + dy; });
+    drag(document.getElementById('mini-size'), (s, dx, dy) => { place.w = Math.min(s.w + dx, innerWidth - s.x); place.h = Math.min(s.h + dy, innerHeight - s.y); });
+
+    const followButton = document.getElementById('mini-follow');
+    const following = () => place.follow && !!player;
+
+    function showFollow() {
+      followButton.hidden = !player;
+      followButton.setAttribute('aria-pressed', place.follow);
+      // Zooming with the wheel should keep the player in the middle.
+      map.options.scrollWheelZoom = following() ? 'center' : true;
+    }
+
+    function centreOnPlayer() {
+      if (following()) map.setView([player.y, player.x], map.getZoom(), { animate: false });
+    }
+
+    function setFollow(value) {
+      place.follow = value;
+      showFollow();
+      centreOnPlayer();
+      host.save();
+    }
+    followButton.addEventListener('click', () => setFollow(!place.follow));
+    map.on('dragstart', () => { if (following()) setFollow(false); });
+    map.on('moveend', () => {
+      const c = map.getCenter();
+      Object.assign(place, { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
+      // While following, this happens many times a second and there is nothing worth keeping.
+      if (!following()) host.save();
+    });
+    map.on('zoomend', resize);
+
+    function resize() {
+      const r = markRadius();
+      if (r === radius) return;
+      radius = r;
+      for (const layer of layers.values()) layer.eachLayer((m) => m.setRadius(r));
+    }
+
+    function add(entry, color, tip) {
+      const layer = L.featureGroup(entry.points.map((p) => {
+        const mark = new host.Mark([p[1], p[0]], { renderer: canvas, radius: markRadius(), color, group: entry.group, icon: entry.icon });
+        mark.point = p;
+        return mark;
+      }));
+      layer.bindTooltip((mark) => tip(mark.point), { sticky: true, direction: 'top', offset: [0, -8] });
+      layers.set(entry.id, layer.addTo(map));
+    }
+
+    function remove(id) {
+      layers.get(id)?.remove();
+      layers.delete(id);
+    }
+
+    function setPlayer(value) {
+      const had = !!player;
+      player = value;
+      if (had !== !!player) showFollow();
+      centreOnPlayer();
+    }
+
+    function setOn(value) {
+      place.on = value;
+      box.hidden = !value;
+      if (value) layout();
+    }
+
+    if (place.x == null) Object.assign(place, { x: innerWidth - place.w - 16, y: 80 });
+    map.setView([place.lat, place.lng], place.zoom, { animate: false });
+    radius = markRadius();
+    setOn(place.on);
+    showFollow();
+    addEventListener('resize', () => { if (place.on) layout(); });
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, place };
+  }
+
+  window.Minimap = { create };
+})();

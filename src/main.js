@@ -1,0 +1,231 @@
+const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const settingsFile = require('./settings');
+const position = require('./position');
+const gamemap = require('./gamemap');
+
+const WIKI = 'https://dragonwilds.runescape.wiki';
+const TILES = 'https://maps.runescape.wiki/dw/tiles/';
+
+let win;
+let tray;
+let settings;
+let settingsPath;
+let locked = false;
+let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
+let quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  // Starting the app again with --recipes opens the recipe window, for people who'd rather use a shortcut icon.
+  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : show()));
+  app.whenReady().then(start);
+}
+
+function start() {
+  // The default menu brings browser shortcuts such as Ctrl+R that make no sense here.
+  Menu.setApplicationMenu(null);
+  settingsPath = path.join(app.getPath('userData'), 'settings.json');
+  settings = settingsFile.load(settingsPath);
+  createWindow();
+  createTray();
+  position.watch((where) => win.webContents.send('position', where));
+  gamemap.watch((shown) => win.webContents.send('game-icons', shown));
+  const failed = registerKeys();
+  if (failed.length) {
+    dialog.showErrorBox('Shortcut already in use',
+      `Another program is using ${failed.join(' and ')}. Open the overlay from its icon near the clock and choose a different shortcut under Settings.`);
+  }
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    ...screen.getPrimaryDisplay().bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    title: 'Dragonwilds Overlay',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      // The overlay is never the focused window during play, but must keep up with the game.
+      backgroundThrottling: false,
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'display-capture'));
+  // Keep our own markers out of the picture when watching the screen for the game's map.
+  win.setContentProtection(true);
+  win.on('show', () => win.webContents.send('visible', true));
+  win.on('hide', () => win.webContents.send('visible', false));
+  // Identify ourselves to the wiki's tile server instead of posing as an ordinary browser.
+  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
+    done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
+  });
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
+  win.once('ready-to-show', () => show());
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
+  tray.setToolTip('Dragonwilds Overlay');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show or hide overlay', click: toggle },
+    { label: 'Play with overlay', click: () => setLocked(!locked) },
+    { type: 'separator' },
+    { label: 'Quit', click: quit },
+  ]));
+  tray.on('click', toggle);
+}
+
+function show() {
+  if (!win) return;
+  moveToMouseScreen();
+  setLocked(false);
+  win.show();
+  win.setAlwaysOnTop(true, 'screen-saver');
+}
+
+// Follow the player: open on whichever screen the mouse is on.
+function moveToMouseScreen() {
+  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+}
+
+function hide() {
+  setLocked(false);
+  win.hide();
+}
+
+function toggle() {
+  if (win.isVisible()) hide();
+  else show();
+}
+
+// Locked means the markers stay on screen but every click and key goes to the game.
+function setLocked(value) {
+  if (!win) return;
+  locked = value;
+  if (peek) { peek = null; win.webContents.send('peek', false); }
+  // Forwarding still tells us where the mouse is, so names can appear over the game's map.
+  win.setIgnoreMouseEvents(value, { forward: true });
+  if (value) {
+    // Hiding hands focus back to the game. Showing inactive then leaves it there.
+    if (win.isVisible()) win.hide();
+    else moveToMouseScreen();
+    win.setFocusable(false);
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+  } else {
+    win.setFocusable(true);
+    // Changing focusable on Windows can put the window back in the taskbar.
+    win.setSkipTaskbar(true);
+    if (win.isVisible()) win.focus();
+  }
+  win.webContents.send('locked', value);
+}
+
+// Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
+function toggleRecipes() {
+  if (peek) endPeek();
+  else if (win.isVisible() && !locked) win.webContents.send('key', 'recipesKey');
+  else {
+    const before = locked ? 'locked' : 'hidden';
+    show();
+    peek = before;
+    win.webContents.send('peek', true);
+  }
+}
+
+function endPeek() {
+  if (peek === 'locked') setLocked(true);
+  else if (peek) hide();
+}
+
+function registerKeys() {
+  globalShortcut.unregisterAll();
+  const failed = [];
+  for (const name of settingsFile.KEYS) {
+    const key = settings[name];
+    if (!key) continue;
+    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked), recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
+    let ok = false;
+    try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
+    if (!ok) failed.push(key);
+  }
+  return failed;
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
+const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), hasMod: position.hasMod() }));
+ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
+ipcMain.handle('screen:source', async () => {
+  const display = screen.getDisplayMatching(win.getBounds());
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+  const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+  if (!source) throw new Error('No screen to watch');
+  return { id: source.id, ...display.size };
+});
+ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:set', (_e, change) => {
+  // Shortcuts go through keys:set, which checks that they work.
+  const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
+  settings = settingsFile.clean({ ...settings, ...change, ...keys });
+  settingsFile.save(settingsPath, settings);
+});
+ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
+ipcMain.handle('keys:set', (_e, name, key) => {
+  const before = settings;
+  let ok = true;
+  if (settingsFile.KEYS.includes(name)) {
+    settings = settingsFile.clean({ ...settings, [name]: key });
+    // Only the changed shortcut matters here: another one may have been taken since the start.
+    const twice = key && settingsFile.KEYS.some((k) => k !== name && settings[k] === key);
+    ok = !twice && !registerKeys().includes(key);
+  }
+  if (!ok) {
+    settings = before;
+    registerKeys();
+  } else settingsFile.save(settingsPath, settings);
+  return { ok, key: settings[name] };
+});
+ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
+// With the list open over the game's map, only the list itself takes the mouse.
+ipcMain.handle('mouse:through', (_e, value) => {
+  if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
+});
+ipcMain.handle('peek:end', () => endPeek());
+ipcMain.handle('overlay:show', () => show());
+ipcMain.handle('overlay:hide', () => hide());
+ipcMain.handle('overlay:lock', () => setLocked(true));
+ipcMain.handle('overlay:quit', () => quit());
+ipcMain.handle('wiki:open', (_e, page) => {
+  if (typeof page !== 'string' || !page) return;
+  shell.openExternal(`${WIKI}/w/${encodeURIComponent(page.replaceAll(' ', '_'))}`);
+  // The browser would open behind the always-on-top overlay.
+  hide();
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  // Take our markers off the game's map too.
+  if (win) try { gamemap.send({ size: 1, pictures: [], points: [] }); } catch { /* nothing more to do */ }
+});
+app.on('before-quit', () => { quitting = true; });

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src data:; media-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://maps.runescape.wiki">
+<title>Dragonwilds Overlay</title>
+<link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<aside id="panel" aria-label="Find on map">
+  <div class="search">
+    <input id="search" type="search" placeholder="Search ore, mobs, quests, people" aria-label="Search" autocomplete="off" spellcheck="false">
+  </div>
+  <p id="mod-old" role="status" hidden>Your game mod is an older version. Replace its folder with the one that came with this app, then restart the game.</p>
+  <div id="tabs" role="tablist"></div>
+  <div class="listbar"><span id="shown"></span><button id="clear" class="quiet">Hide all</button></div>
+  <div id="list"></div>
+  <footer>
+    <button id="open-settings" class="quiet">Settings</button>
+    <button id="open-credits" class="quiet">Credits</button>
+    <button id="quit" class="quiet">Quit</button>
+  </footer>
+</aside>
+
+<div id="bar">
+  <div class="switch" role="radiogroup" aria-label="Map">
+    <button id="mode-own" role="radio">Overlay map</button>
+    <button id="mode-game" role="radio">On game map</button>
+  </div>
+  <label id="opacity-label">Opacity <input id="opacity" type="range" min="0.2" max="1" step="0.05"></label>
+  <button id="align">Line up</button>
+  <button id="recipes-toggle" aria-pressed="false">Recipes</button>
+  <button id="mini-toggle" aria-pressed="true">Minimap</button>
+  <button id="lock">Play with overlay <kbd id="lock-key"></kbd></button>
+  <button id="hide">Hide <kbd id="toggle-key"></kbd></button>
+</div>
+
+<section id="mini" aria-label="Minimap" hidden>
+  <header id="mini-bar"><span>Minimap</span>
+    <button id="mini-follow" class="quiet" aria-pressed="true">Follow me</button>
+    <button id="mini-close" class="quiet" aria-label="Close minimap">Close</button>
+  </header>
+  <div id="mini-map"></div>
+  <div id="mini-size" title="Drag to resize"></div>
+</section>
+
+<section id="recipes" aria-label="Recipes" hidden>
+  <header id="recipe-bar"><span>Recipes</span>
+    <button id="recipe-close" class="quiet">Close</button>
+  </header>
+  <div id="recipe-main">
+    <nav id="recipe-categories" aria-label="Categories"></nav>
+    <div id="recipe-side">
+      <div id="recipe-top">
+        <button id="recipe-back" hidden>Back</button>
+        <input id="recipe-search" type="search" placeholder="Search recipes or ingredients" aria-label="Search recipes or ingredients">
+      </div>
+      <p id="recipe-count" role="status"></p>
+      <div id="recipe-body">
+        <div id="recipe-grid" class="grid"></div>
+        <div id="recipe-detail" hidden></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="hint" role="status" hidden></div>
+
+<dialog id="settings">
+  <h2>Settings</h2>
+  <h3>Shortcuts</h3>
+  <div id="keys"></div>
+  <p id="key-message" role="status">Select a shortcut, then press the new keys.</p>
+  <h3>Minimap</h3>
+  <label>Opacity <input id="mini-opacity" type="range" min="0.2" max="1" step="0.05"></label>
+  <label>Round <input id="mini-round" type="checkbox"></label>
+  <label>Hide in menus and build mode (needs the mod) <input id="mini-menus" type="checkbox"></label>
+  <h3>Markers</h3>
+  <label>Marker size <input id="marker-size" type="range" min="0.6" max="2" step="0.1"></label>
+  <label>Markers follow the game's map <input id="follow" type="checkbox"></label>
+  <label>Let the game draw the markers (needs the mod) <input id="native" type="checkbox"></label>
+  <p id="native-state" role="status"></p>
+  <form method="dialog"><button>Done</button></form>
+</dialog>
+
+<dialog id="credits">
+  <h2>Credits</h2>
+  <p>Locations, recipes, icons and map: <button class="link" data-wiki="Map">RuneScape: Dragonwilds Wiki</button> contributors, CC BY-NC-SA 3.0. Locations last updated <span id="data-date"></span>.</p>
+  <p>Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.</p>
+  <p>Map display: Leaflet.</p>
+  <form method="dialog"><button>Done</button></form>
+</dialog>
+
+<script src="../node_modules/leaflet/dist/leaflet.js"></script>
+<script src="../src/align.js"></script>
+<script src="minimap.js"></script>
+<script src="recipes.js"></script>
+<script src="follow.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
