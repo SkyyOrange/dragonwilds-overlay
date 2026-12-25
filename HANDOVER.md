@@ -56,6 +56,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The character save is JSON and other tools list no position in it, so it can't replace the mod. Another Lua mod, weisuoyuzai/RSDragonwilds-LiveMap (MIT), reads the position the same way. No code was copied from it.
 - The owner confirmed the 0.5.0 minimap and mod work in the real game, so UE4SS loads there and the position mapping is right.
 - Other Dragonwilds mods' pages say the game's map uses `MinimapPlugin`, sold as Journeyman's Minimap, whose icons are `MapIconComponent`s. Its user guide documents `Set Icon Texture`, `Icon Size` and `Icon Size Unit`. The GPL mod Djassie18698/dragonwilds-resource-map uses the same component. Only its description was read and no code was taken.
+- Icons drawn by the game on its own map work in the real game (655 at once), and move smoothly: "It works beautifully". The icon class also has `SetIconTooltipText` and `SetIconLabel`, which could show names in the game.
 - Recipes come from the wiki's `{{Recipe}}` template on 1,413 pages. 84 of 1,835 have no ingredients filled in (mostly capes) and are left out. 16 items have no picture.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
 - 377 wiki points were dropped because they were outside the surface map or malformed.
@@ -84,7 +85,6 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Assumptions made by the assistant
 
 - The app itself never reads the game's memory or files. Only the optional mod touches the game.
-- The exact names used for map icons, and that size unit 0 means pixels, are unconfirmed. The mod checks which names exist and writes them to `mod-log.txt`.
 - A menu is taken to be open when the game shows its mouse cursor or ignores looking around. Build mode is guessed from yes/no settings on the player whose names mention building.
 - The owner's screenshot of a web map was treated as inspiration for the list and toggles.
 - True exclusive fullscreen isn't supported. Drawing there needs hooking into the game, as Overwolf does. That was avoided on purpose.
@@ -93,8 +93,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
-- The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. **Whether chests and build mode are now recognised is still unconfirmed.**
-- **The mod's 0.6.0 parts have not been confirmed in the real game.** The mod's new parts (icons on the game's map, menu and build mode detection, Ctrl+F9) only ran against a stand-in for UE4SS, which isn't in the repository. The overlay's side is covered by the app tests.
+- The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The log then showed that menus are reported but that neither `BP_PlayerController_C` nor `BP_PlayerCharacter_C` has a building setting, so **build mode isn't recognised yet**. The owner was asked to press Ctrl+F9 in normal play and in build mode, to compare the two files.
+- The mod's code can only be tested here against a stand-in for UE4SS, which isn't in the repository.
 - The mod can report `ok` even if the game doesn't show the icons, for instance because of fog or map layers. Turning off **Let the game draw the markers** brings the overlay's markers back.
 - On Linux the app test hides the list while following, because only Windows can keep the overlay out of its own screen capture. On Windows it stays open.
 - Songstone has no wiki picture and shows a plain dot.
