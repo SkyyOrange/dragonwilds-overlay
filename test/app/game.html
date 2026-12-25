@@ -13,7 +13,7 @@ for (let x = 0; x < 12; x++) for (let y = 0; y < 12; y++) {
   document.getElementById('m').append(i);
 }
 window.loaded = Promise.all(jobs).then(() => true);
-window.place = (scale, x, y) => { document.getElementById('m').style.transform = `translate(${x}px,${y}px) scale(${scale})`; };
-window.close_ = () => { document.getElementById('m').hidden = true; document.getElementById('m').style.display = 'none'; };
+window.place = (scale, x, y) => { document.getElementById('m').style.display = ''; document.getElementById('m').style.transform = `translate(${x}px,${y}px) scale(${scale})`; };
+window.close_ = () => { document.getElementById('m').style.display = 'none'; };
 place(0.6, -700, -1500);
 </script>

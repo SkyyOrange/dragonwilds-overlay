@@ -221,6 +221,10 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   });
   assert.strictEqual(await ignoring(...free), true);
   assert.strictEqual(await ignoring(100, 300), false);
+  // The minimap is only there while the game's map is closed.
+  await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
+  await page.waitForSelector('body.searching:not(.tracking)', { state: 'attached', timeout: 5000 });
+  await page.waitForTimeout(1500);
   const small = await page.locator('#mini-map').boundingBox();
   assert.strictEqual(await ignoring(free[0] + 5, free[1]), true);
   assert.strictEqual(await ignoring(small.x + 30, small.y + 30), false);
