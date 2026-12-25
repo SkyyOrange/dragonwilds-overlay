@@ -191,7 +191,8 @@ dialog form { text-align: right; margin-top: 16px; }
 .sources > .link { padding: 8px 0; }
 
 /* ---- Pinned recipes ---- */
-#pins { position: absolute; z-index: 1040; width: 250px; }
+/* Above the minimap, which is bigger and so can still be reached if they overlap. */
+#pins { position: absolute; z-index: 1060; width: 250px; }
 #pins-bar { display: flex; align-items: center; padding: 2px 4px 2px 12px; cursor: move; user-select: none; touch-action: none; background: var(--ground); border-radius: 6px 6px 0 0; }
 #pins-bar span { flex: 1; color: var(--dim); }
 #pin-list { background: rgb(24 29 26 / .88); border-radius: 0 0 6px 6px; max-height: calc(100vh - 60px); overflow: hidden auto; scrollbar-width: none; }

@@ -340,7 +340,8 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   await page.click('[aria-label="Unpin Bronze Bar"]');
   assert.strictEqual(await page.locator('.pin').count(), 1);
 
-  await page.evaluate(() => overlay.lock());
+  // The mod's stand-in stopped earlier, which counts as being at the main menu.
+  await page.evaluate(() => { inMenu = false; showInMenu(); overlay.lock(); });
   await page.waitForSelector('body.locked');
   assert.ok(await page.isVisible('#pin-list'));
   assert.ok(!(await page.isVisible('#pins-close')));

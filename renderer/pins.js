@@ -21,6 +21,17 @@
       Object.assign(box.style, { left: `${place.x}px`, top: `${place.y}px` });
     }
 
+    // Below the minimap if there's room, or else beside it.
+    function firstPlace() {
+      const mini = $('mini').getBoundingClientRect();
+      const right = innerWidth - box.offsetWidth - 16;
+      if (!mini.width) return { x: right, y: 80 };
+      const x = Math.min(mini.left, right);
+      if (mini.bottom + 8 + box.offsetHeight < innerHeight) return { x, y: mini.bottom + 8 };
+      const left = mini.left - box.offsetWidth - 8;
+      return { x: left > 0 ? left : mini.right + 8, y: mini.top };
+    }
+
     function card(id) {
       const w = ways.get(id);
       const name = el('button', { className: 'pin-name' }, host.picture(w.picture, 28), el('b', { textContent: w.picture }));
@@ -38,7 +49,7 @@
       $('pin-list').replaceChildren(...shown.map(card));
       box.hidden = !place.on || !shown.length;
       if (box.hidden) return;
-      if (place.x == null || place.y == null) Object.assign(place, { x: innerWidth - box.offsetWidth - 16, y: 384 }); // below the minimap
+      if (place.x == null || place.y == null) Object.assign(place, firstPlace());
       layout();
     }
 
