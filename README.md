@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.3.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.4.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Press **Alt+M** to show or hide the overlay.
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
@@ -32,6 +32,7 @@ Needs Node.js 22 or newer.
 | `npm test` | Quick tests |
 | `npm run test:app` | Drive the real app (on Linux: `xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:app`) |
 | `npm run update-data` | Refresh locations from the wiki after a game update |
+| `npm run update-icons` | Rebuild the marker icons after `update-data` adds new types |
 | `npm run update-map` | Rebuild map recognition data if the game's map picture changes |
 | `npm run dist` | Build the Windows .exe into `dist/` |
 
@@ -39,6 +40,6 @@ Picking this up, as a person or an AI assistant? Read [HANDOVER.md](HANDOVER.md)
 
 ## Credits and licence
 
-Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
+Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The icons in `data/icons.png` are game pictures from the same wiki. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
 
 Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.

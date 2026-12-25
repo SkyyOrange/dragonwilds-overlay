@@ -173,6 +173,32 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   }
   times.push(await settle(v, 3000));
   await shot('following');
+
+  // Drag steadily at 500 px a second and see how far behind the markers are, in time.
+  const drag = { t0: Date.now() + 300, x: v[1], y: v[2] };
+  await app.evaluate((_e, d) => globalThis.fake.webContents.executeJavaScript(
+    `(() => { const f = () => { const t = Math.min(1500, Math.max(0, Date.now() - ${d.t0})); place(0.6, ${d.x} - t * 0.4, ${d.y} - t * 0.3); if (t < 1500) requestAnimationFrame(f); }; f(); })()`), drag);
+  const lag = await page.evaluate(([mx, my, d]) => new Promise((done) => {
+    const late = [];
+    const step = () => {
+      const t = Date.now() - d.t0;
+      if (t > 1400) { done(late.sort((a, b) => a - b)); return; }
+      if (t > 400) {
+        const p = map.latLngToContainerPoint(crs.pointToLatLng(L.point(mx, my).multiplyBy(384 / 8208), 0));
+        // Along the direction of travel, how long ago was the map where the marker is now?
+        const dx = mx * 0.6 + d.x - t * 0.4 - p.x;
+        const dy = my * 0.6 + d.y - t * 0.3 - p.y;
+        late.push(-(dx * 0.4 + dy * 0.3) / 0.25);
+      }
+      requestAnimationFrame(step);
+    };
+    step();
+  }), [...spot, drag]);
+  const at = (q) => Math.round(lag[Math.floor(lag.length * q)]);
+  console.log(`marker lag while dragging, ms: typical ${at(0.5)}, worst tenth ${at(0.1)} to ${at(0.9)}`);
+  assert.ok(Math.abs(at(0.5)) < 150);
+  v = [0.6, drag.x - 600, drag.y - 450];
+  times.push(await settle(v, 3000));
   for (const next of [[0.5, -1600, -1800], [0.35, -1000, -1200], [0.9, -3300, -3500], [0.12, 100, 0]]) {
     await place(...next);
     times.push(await settle(next, 5000));

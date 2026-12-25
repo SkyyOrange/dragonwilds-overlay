@@ -38,22 +38,68 @@ const Mark = L.CircleMarker.extend({
     const r = this._renderer;
     if (!r._drawing || this._empty()) return;
     const { x, y } = this._point;
-    const size = this._radius;
-    const shape = SHAPES[this.options.group];
-    const ctx = r._ctx;
-    ctx.beginPath();
-    if (shape) {
-      for (const [dx, dy] of shape) ctx.lineTo(x + dx * size, y + dy * size);
-      ctx.closePath();
-    } else ctx.arc(x, y, size, 0, Math.PI * 2);
-    ctx.lineJoin = 'round';
+    const picture = badge(this.options.icon, this.options.color, this.options.group, this._radius);
+    r._ctx.drawImage(picture, x - picture.half, y - picture.half, picture.half * 2, picture.half * 2);
+  },
+});
+
+// ---- Icons ---------------------------------------------------------------
+let icons; // { cell, columns, where }
+const sheet = new Image();
+const badges = new Map();
+
+function trace(ctx, group, x, y, size) {
+  const shape = SHAPES[group];
+  ctx.beginPath();
+  if (shape) {
+    for (const [dx, dy] of shape) ctx.lineTo(x + dx * size, y + dy * size);
+    ctx.closePath();
+  } else ctx.arc(x, y, size, 0, Math.PI * 2);
+}
+
+// One marker picture, drawn once per size and colour and then stamped for every location.
+function badge(icon, color, group, radius) {
+  const key = `${icon}|${color}|${group}|${radius}`;
+  if (badges.has(key)) return badges.get(key);
+  if (badges.size > 400) badges.clear();
+  const half = Math.ceil(radius + 3);
+  const dpr = window.devicePixelRatio || 1;
+  const c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(half * 2 * dpr);
+  c.half = half;
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.lineJoin = 'round';
+  if (icon == null) {
+    // No picture for this one, so a plain coloured shape stands in.
+    trace(ctx, group, half, half, radius * 0.7);
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = 'rgba(12,16,13,.85)';
     ctx.stroke();
-    ctx.fillStyle = this.options.color;
+    ctx.fillStyle = color;
     ctx.fill();
-  },
-});
+  } else {
+    ctx.beginPath();
+    ctx.arc(half, half, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#e4dac3';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const size = radius * 1.7;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sheet, (icon % icons.columns) * icons.cell, Math.floor(icon / icons.columns) * icons.cell, icons.cell, icons.cell,
+      half - size / 2, half - size / 2, size, size);
+    ctx.restore();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(12,16,13,.85)';
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  badges.set(key, c);
+  return c;
+}
 
 // ---- State ---------------------------------------------------------------
 let settings;
@@ -65,7 +111,7 @@ let visible = true;
 let following = false;
 const active = new Map(); // id -> { layer, color }
 
-const markRadius = () => Math.max(3.5, Math.min(9, 3.5 + map.getZoom())) * settings.markerSize;
+const markRadius = () => Math.round(Math.max(8, Math.min(15, 6 + map.getZoom() * 2)) * settings.markerSize);
 
 function tooltip(entry, [, , label, desc]) {
   const el = document.createElement('div');
@@ -87,7 +133,7 @@ function enable(entry) {
   const color = PALETTE[uses.indexOf(Math.min(...uses))];
   const radius = markRadius();
   const layer = L.featureGroup(entry.points.map((p) => {
-    const mark = new Mark([p[1], p[0]], { renderer: canvas, radius, color, group: entry.group });
+    const mark = new Mark([p[1], p[0]], { renderer: canvas, radius, color, group: entry.group, icon: entry.icon });
     mark.point = p;
     return mark;
   }));
@@ -121,6 +167,11 @@ function el(tag, props = {}, ...children) {
 }
 
 function swatch(entry) {
+  if (entry.icon != null) {
+    const pic = el('span', { className: 'pic' });
+    pic.style.backgroundPosition = `${-(entry.icon % icons.columns) * 24}px ${-Math.floor(entry.icon / icons.columns) * 24}px`;
+    return pic;
+  }
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '-1.6 -1.6 3.2 3.2');
@@ -278,6 +329,7 @@ function updateFollow() {
   following = want;
   document.body.classList.toggle('searching', want);
   canMove(!want); // the game's map decides the view
+  motion = null;
   if (!want) { Follow.stop(); hint(''); return; }
   hint(`Press ${settings.lockKey}, then open the game's map. Your markers appear on it and move with it.`);
   Follow.start(placeOnGameMap).catch((e) => followFailed(e.message));
@@ -291,19 +343,54 @@ function followFailed(message) {
   hint('The overlay couldn\'t watch the screen for the game\'s map. Use "Line up" to place the markers yourself.', true);
 }
 
-function placeOnGameMap({ view, width, error }) {
+// A frame is already a little old when its answer arrives. While the map is being dragged,
+// the markers are drawn where it should be by now instead of where it was.
+const SCREEN_DELAY = 25; // ms for the screen to be captured and for our own drawing to appear
+const COAST = 90; // ms to keep going without news before settling on the last known place
+let motion = null; // { view, width, at, vx, vy }
+let coasting = 0;
+
+function placeOnGameMap({ view, width, at, error }) {
   if (error) { followFailed(error); return; }
   document.body.classList.toggle('searching', !view);
-  if (!view) return;
+  if (!view) { motion = null; return; }
   hint('');
+  let vx = 0;
+  let vy = 0;
+  const before = motion;
+  const dt = before ? at - before.at : 0;
+  if (dt > 0 && dt < 200 && Math.abs(view.scale / before.view.scale - 1) < 0.004) {
+    const dx = view.x - before.view.x;
+    const dy = view.y - before.view.y;
+    if (Math.hypot(dx, dy) > 1) {
+      // Trust a new direction only halfway until a second frame confirms it.
+      const same = dx * before.vx + dy * before.vy > 0;
+      vx = same ? (dx / dt + before.vx) / 2 : dx / dt / 2;
+      vy = same ? (dy / dt + before.vy) / 2 : dy / dt / 2;
+    }
+  }
+  motion = { view, width, at, vx, vy };
+  drawMotion();
+}
+
+function drawMotion() {
+  cancelAnimationFrame(coasting);
+  if (!motion || !following) return;
+  const { view, width, at, vx, vy } = motion;
+  const age = performance.now() - at + SCREEN_DELAY;
+  const moving = (vx || vy) && age < COAST + SCREEN_DELAY;
+  const ahead = moving ? age : 0;
   const css = innerWidth / width;
-  const placed = { scale: (view.scale * css * MAP_PIXELS) / 384, offset: { x: view.x * css, y: view.y * css } };
+  const placed = {
+    scale: (view.scale * css * MAP_PIXELS) / 384,
+    offset: { x: (view.x + vx * ahead) * css, y: (view.y + vy * ahead) * css },
+  };
   const centre = crs.pointToLatLng(L.point(Align.centre(placed, map.getSize())), 0);
   const zoom = Math.log2(placed.scale);
   // Skip tiny wobble so still markers look still.
   const moved = map.latLngToContainerPoint(centre).distanceTo(map.getSize().divideBy(2));
-  if (moved < 1.5 && Math.abs(zoom - map.getZoom()) < 0.003) return;
-  map.setView(centre, zoom, { animate: false });
+  if (moved >= 1.5 || Math.abs(zoom - map.getZoom()) >= 0.003) map.setView(centre, zoom, { animate: false });
+  if (moving) coasting = requestAnimationFrame(drawMotion);
 }
 
 function hint(text, bad = false, ms = 0) {
@@ -428,12 +515,17 @@ function captureKey(button, name) {
 async function init() {
   const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
   settings = saved;
+  icons = data.icons;
+  sheet.src = '../data/icons.png';
+  await sheet.decode();
+  const iconFor = (e) => icons.where[e.group === 'quests' ? `quest:${e.kind === 'primary' ? 'primary' : 'secondary'}` : e.name];
   const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Treasure'];
   const quests = data.quests.map((q) => ({ ...q, group: 'quests', section: q.kind === 'primary' ? 'Main quests' : 'Side quests' }));
   const order = (e) => GROUPS.findIndex((g) => g[0] === e.group) * 100 + SECTION_ORDER.indexOf(e.section);
   entries = [...data.types, ...quests]
     .map((e) => ({
       ...e,
+      icon: iconFor(e),
       id: `${e.group === 'quests' ? 'quest' : 'type'}:${e.name}`,
       text: [e.name, e.section, ...(e.group === 'quests' ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
     }))

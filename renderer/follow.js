@@ -9,6 +9,7 @@
   let run = 0; // changes on every start and stop, so late answers are ignored
   let onResult;
   let fresh = false;
+  let seen = 0; // when the newest frame arrived
 
   async function openScreen() {
     const { id, width, height } = await overlay.screenSource();
@@ -16,18 +17,19 @@
     const w = Math.round(Math.max(960, (540 * width) / height));
     return navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: w, maxHeight: Math.round((w * height) / width), maxFrameRate: 30 } },
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: w, maxHeight: Math.round((w * height) / width), maxFrameRate: 60 } },
     });
   }
 
   async function look(mine) {
     if (mine !== run) return;
     // Nothing on screen changed, so the last answer still holds.
-    if (!fresh || !video.videoWidth) { timer = setTimeout(look, 30, mine); return; }
+    if (!fresh || !video.videoWidth) { timer = setTimeout(look, 4, mine); return; }
     fresh = false;
+    const at = seen;
     const frame = await createImageBitmap(video);
     if (mine !== run) { frame.close(); return; }
-    worker.postMessage({ frame }, [frame]);
+    worker.postMessage({ frame, at }, [frame]);
   }
 
   async function start(callback) {
@@ -42,7 +44,7 @@
     if (mine !== run) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s;
     video = Object.assign(document.createElement('video'), { srcObject: s, muted: true });
-    const mark = () => { fresh = true; if (mine === run) video.requestVideoFrameCallback(mark); };
+    const mark = () => { fresh = true; seen = performance.now(); if (mine === run) video.requestVideoFrameCallback(mark); };
     video.requestVideoFrameCallback(mark);
     worker.onerror = (e) => { if (mine === run) onResult({ error: e.message }); };
     worker.onmessage = ({ data }) => {

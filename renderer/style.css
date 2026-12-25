@@ -74,10 +74,12 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 .row .name { flex: 1; color: var(--dim); }
 .row:has(input:checked) .name { color: var(--ink); }
 .row .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.pic { width: 24px; height: 24px; flex: none; background: url(../data/icons.png) 0 0 / 384px auto; border-radius: 50%; }
+.row:has(input:checked) .pic { background-color: #e4dac3; box-shadow: 0 0 0 2px var(--c); }
 .swatch { width: 14px; height: 14px; flex: none; }
 .swatch path { fill: none; stroke: var(--dim); stroke-width: 1.5; }
 .row:has(input:checked) .swatch path { fill: var(--c); stroke: var(--c); }
-.quest .about { margin: 2px 6px 10px 29px; color: var(--dim); }
+.quest .about { margin: 2px 6px 10px 39px; color: var(--dim); }
 .quest .about p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .quest .about b { color: var(--ink); font-weight: 600; }
 .quest .about div { display: flex; gap: 16px; }

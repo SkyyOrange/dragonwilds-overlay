@@ -34,7 +34,7 @@ const loading = ready();
 self.onmessage = async ({ data }) => {
   if (data.index) { index = Track.readIndex(data.index); return; }
   if (data.forget) { last = null; return; }
-  const { frame } = data;
+  const { frame, at } = data;
   try {
     await loading;
     const { width, height } = frame;
@@ -47,7 +47,7 @@ self.onmessage = async ({ data }) => {
     last = locate(grey);
     rgba.delete();
     grey.delete();
-    self.postMessage({ view: last, width });
+    self.postMessage({ view: last, width, at });
   } catch (e) {
     last = null;
     self.postMessage({ error: String(e?.message ?? e) });
