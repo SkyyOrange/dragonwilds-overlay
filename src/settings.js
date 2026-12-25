@@ -12,6 +12,7 @@ const DEFAULTS = {
   zoomOutKey: 'Alt+PageDown',
   recipesKey: 'Alt+R',
   mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
+  onlyInGame: true, // stay hidden on the desktop and at the game's main menu
   opacity: 0.9,
   markerSize: 1,
   // The small map. x and y are filled in the first time it opens.
@@ -62,6 +63,7 @@ function clean(s) {
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     mini: cleanMini(s.mini),
     follow: s.follow !== false,
+    onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,

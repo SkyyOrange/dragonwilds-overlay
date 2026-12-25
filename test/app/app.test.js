@@ -14,6 +14,9 @@ let app;
 let page;
 
 async function launch() {
+  // There is no game here, so don't wait for it. One test below turns this on.
+  const saved = path.join(profile, 'settings.json');
+  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false}');
   const exe = process.env.APP_EXE;
   app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
@@ -296,6 +299,58 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await page.waitForSelector('body.locked:not(.peek)');
   assert.ok(!(await page.isVisible('#recipes')));
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
+test('only appears while the player is in the game', async () => {
+  // What Windows says is in front, replaced by what this test says.
+  const real = await app.evaluate(({ app: a }) => {
+    const presence = process.mainModule.require(`${a.getAppPath()}/src/presence.js`);
+    const seen = presence.look();
+    presence.look = () => globalThis.seen;
+    return seen;
+  });
+  if (process.platform === 'win32') assert.match(real.program, /\.exe$/i);
+  const see = (front, open = true) => app.evaluate((_e, s) => { globalThis.seen = s; }, { known: true, program: '', front, open, sameScreen: true });
+  const until = async (want) => {
+    for (let i = 0; i < 60 && (await winState()).visible !== want; i++) await page.waitForTimeout(100);
+    assert.strictEqual((await winState()).visible, want);
+  };
+  const keys = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+M'));
+  const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
+  let n = 5000;
+  let where = '60000.0 90000.0';
+  const alive = setInterval(() => fs.writeFileSync(file, `${where} 5.0 0.0 ${++n} play end\n`), 100);
+  await see('game');
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  await page.evaluate(() => overlay.setSettings({ onlyInGame: true }));
+  await page.waitForTimeout(1000);
+  await until(true);
+  await see('other');
+  await until(false);
+  assert.strictEqual(await keys(), false);
+  await see('game');
+  await until(true);
+  assert.strictEqual(await keys(), true);
+  assert.ok(await page.evaluate(() => document.body.classList.contains('locked')));
+  where = '0.0 0.0'; // the main menu
+  await until(false);
+  where = '60000.0 90000.0';
+  await until(true);
+  // Outside the game its icon still opens it, and playing or hiding puts it away.
+  await see('other', false);
+  await until(false);
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await until(true);
+  await page.waitForTimeout(800);
+  await until(true);
+  await page.evaluate(() => overlay.lock());
+  await until(false);
+  clearInterval(alive);
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.evaluate(() => overlay.setSettings({ onlyInGame: false }));
+  await until(true);
   await page.waitForSelector('body:not(.locked)');
 });
 

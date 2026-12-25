@@ -81,11 +81,12 @@ test('track finds the view most matches agree on, and rejects scattered ones', (
 
 test('position lines are read only when complete and real', () => {
   const { parse } = require('../../src/position');
-  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, menu: false, old: true });
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, world: true, menu: false, old: true });
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 menu end\n').menu, true);
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').menu, false);
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').old, false);
-  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', '0.0 0.0 0.0 0.0 4 end', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
+  assert.strictEqual(parse('0.0 0.0 0.0 0.0 4 menu end').world, false);
+  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
 });
 
 test('marker lists for the game are complete, limited, and clean up after themselves', () => {
@@ -123,4 +124,24 @@ test('shipped recipes are complete', () => {
     assert.ok(r.out && r.mats.length && r.mats.every(([n, q]) => n && q > 0), r.out);
     assert.ok(!/[{}|<>]|\[\[/.test([r.out, r.at, r.learn, r.about, ...r.mats.map((m) => m[0])].join(' ')), `${r.out} has leftover wiki markup`);
   }
+});
+
+test('the player counts as in the game only in a world, with the game in front', () => {
+  const presence = require('../../src/presence');
+  const mod = (alive, inWorld) => ({ alive, inWorld });
+  const seen = (front, open = true, sameScreen = true) => ({ known: true, program: '', front, open, sameScreen });
+  const is = (...a) => presence.create()(...a);
+  assert.ok(is(seen('game'), mod(true, true), true));
+  assert.ok(!is(seen('game'), mod(true, false), true), 'main menu');
+  assert.ok(!is(seen('other'), mod(true, true), true), 'another program over the game');
+  assert.ok(is(seen('other', true, false), mod(true, true), true), 'another program on another screen');
+  assert.ok(is(seen('self'), mod(true, true), true), 'using the list');
+  assert.ok(!is(seen('self', false), mod(false, false), true), 'the game is closed');
+  assert.ok(is(seen('game'), mod(false, false), false), 'without the mod');
+  assert.ok(is({ ...seen('other', false), known: false, program: 'NewName.exe' }, mod(true, true), true), 'the game was renamed');
+  assert.ok(!is({ ...seen('other', false), known: false, program: 'explorer.exe' }, mod(true, true), true), 'the desktop');
+  // A mod that never speaks up doesn't keep the overlay away for good.
+  const isPresent = presence.create();
+  assert.ok(!isPresent(seen('game'), mod(false, false), true, 0));
+  assert.ok(isPresent(seen('game'), mod(false, false), true, presence.QUIET + 1));
 });

@@ -594,6 +594,7 @@ function captureKey(button, name) {
 async function init() {
   const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
   settings = saved;
+  visible = data.visible;
   icons = data.icons;
   sheet.src = '../data/icons.png';
   await sheet.decode();
@@ -709,6 +710,8 @@ async function init() {
   $('mini-opacity').addEventListener('input', styleMini);
   $('mini-round').addEventListener('change', styleMini);
   for (const id of ['mini-opacity', 'mini-round', 'mini-menus']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  $('only-in-game').checked = settings.onlyInGame;
+  $('only-in-game').addEventListener('change', (e) => overlay.setSettings({ onlyInGame: e.target.checked }));
   $('native').checked = settings.native;
   $('native').addEventListener('change', (e) => {
     settings.native = e.target.checked;

@@ -4,6 +4,7 @@ const path = require('node:path');
 const settingsFile = require('./settings');
 const position = require('./position');
 const gamemap = require('./gamemap');
+const presence = require('./presence');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -15,6 +16,9 @@ let settingsPath;
 let locked = false;
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
+let mod; // what the game mod reports: { alive, inWorld }
+let away = null; // while the player isn't in the game: 'open', 'locked' or 'hidden', to go back to
+let forced = false; // opened from its icon outside the game
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -30,13 +34,14 @@ function start() {
   settings = settingsFile.load(settingsPath);
   createWindow();
   createTray();
-  position.watch((where) => win.webContents.send('position', where));
+  mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   const failed = registerKeys();
   if (failed.length) {
     dialog.showErrorBox('Shortcut already in use',
       `Another program is using ${failed.join(' and ')}. Open the overlay from its icon near the clock and choose a different shortcut under Settings.`);
   }
+  if (away) globalShortcut.unregisterAll();
 }
 
 function createWindow() {
@@ -75,7 +80,17 @@ function createWindow() {
     done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
   });
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
-  win.once('ready-to-show', () => show());
+  // Wait for the game, then start out of the way, with the list a shortcut away.
+  if (settings.onlyInGame) away = 'locked';
+  win.once('ready-to-show', () => {
+    if (away) {
+      tray.displayBalloon?.({
+        title: 'Dragonwilds Overlay is ready', iconType: 'none',
+        content: `It appears when you're in your world. Press ${settings.lockKey} there for the list, or click this icon to open it now.`,
+      });
+    } else show();
+    watchGame();
+  });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -91,8 +106,55 @@ function createTray() {
   tray.on('click', toggle);
 }
 
+// Hides everything while the player isn't in the game, and puts it back afterwards.
+function watchGame() {
+  const isPresent = presence.create();
+  let misses = 0;
+  setInterval(() => {
+    if (quitting) return;
+    let present = true;
+    if (settings.onlyInGame) {
+      // If Windows can't be asked, showing too much is better than never showing.
+      try { present = isPresent(presence.look(), mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
+    }
+    if (present) {
+      misses = 0;
+      forced = false;
+      if (away) comeBack();
+    // Nothing is in front for a moment while focus moves, so be sure before hiding.
+    } else if (++misses > 1 && !away && !forced) leave();
+  }, 250);
+}
+
+function leave() {
+  away = peek ?? (win.isVisible() ? (locked ? 'locked' : 'open') : 'hidden');
+  if (peek) { peek = null; win.webContents.send('peek', false); }
+  win.hide();
+  // Other programs may want the same keys.
+  globalShortcut.unregisterAll();
+}
+
+function comeBack() {
+  const before = away;
+  away = null;
+  registerKeys();
+  if (before === 'locked') setLocked(true);
+  else if (before === 'open') {
+    setLocked(false);
+    moveToMouseScreen();
+    // The game has only just come to the front, so leave it there.
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+  }
+}
+
 function show() {
   if (!win) return;
+  if (away) {
+    away = null;
+    forced = true;
+    registerKeys();
+  }
   moveToMouseScreen();
   setLocked(false);
   win.show();
@@ -107,6 +169,7 @@ function moveToMouseScreen() {
 function hide() {
   setLocked(false);
   win.hide();
+  if (forced) waitForGame();
 }
 
 function toggle() {
@@ -114,9 +177,18 @@ function toggle() {
   else show();
 }
 
+// Done with it outside the game, so be ready for the next time in it.
+function waitForGame() {
+  forced = false;
+  away = 'locked';
+  win.hide();
+  globalShortcut.unregisterAll();
+}
+
 // Locked means the markers stay on screen but every click and key goes to the game.
 function setLocked(value) {
   if (!win) return;
+  if (value && (forced || away)) { waitForGame(); return; }
   locked = value;
   if (peek) { peek = null; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
@@ -174,7 +246,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), hasMod: position.hasMod() }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), hasMod: position.hasMod(), visible: win.isVisible() }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
@@ -189,6 +261,8 @@ ipcMain.handle('settings:set', (_e, change) => {
   const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
   settings = settingsFile.clean({ ...settings, ...change, ...keys });
   settingsFile.save(settingsPath, settings);
+  // Don't vanish while the setting itself is being changed.
+  if (change.onlyInGame) forced = win.isVisible();
 });
 ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
 ipcMain.handle('keys:set', (_e, name, key) => {

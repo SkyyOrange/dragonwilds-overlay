@@ -1,0 +1,72 @@
+// Decides whether the player is in the game right now, so the overlay only appears there.
+const GAME = /^RSDragonwilds.*\.exe$/i;
+const QUIET = 120000; // ms the game may be open without word from the mod before the mod is taken to be broken
+
+let windows; // the Windows functions, loaded on first use
+let game = null; // the game's window, once it has been in front
+
+function load() {
+  const koffi = require('koffi');
+  const user32 = koffi.load('user32.dll');
+  const kernel32 = koffi.load('kernel32.dll');
+  return {
+    front: user32.func('intptr_t __stdcall GetForegroundWindow()'),
+    owner: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t window, _Out_ uint32_t *pid)'),
+    exists: user32.func('bool __stdcall IsWindow(intptr_t window)'),
+    minimised: user32.func('bool __stdcall IsIconic(intptr_t window)'),
+    screen: user32.func('intptr_t __stdcall MonitorFromWindow(intptr_t window, uint32_t flags)'),
+    open: kernel32.func('intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'),
+    close: kernel32.func('bool __stdcall CloseHandle(intptr_t handle)'),
+    path: kernel32.func('bool __stdcall QueryFullProcessImageNameW(intptr_t process, uint32_t flags, _Out_ uint16_t *name, _Inout_ uint32_t *size)'),
+  };
+}
+
+function programOf(pid) {
+  const handle = windows.open(0x1000, false, pid); // only the right to ask for its name
+  if (!Number(handle)) return '';
+  const name = new Uint16Array(1024);
+  const size = [name.length];
+  const ok = windows.path(handle, 0, name, size);
+  windows.close(handle);
+  return ok ? Buffer.from(name.buffer, 0, size[0] * 2).toString('utf16le').split('\\').pop() : '';
+}
+
+// What is in front: { program, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen }. Null where this can't be told.
+function look() {
+  if (process.platform !== 'win32') return null;
+  windows ??= load();
+  const front = windows.front();
+  const pid = [0];
+  if (Number(front)) windows.owner(front, pid);
+  const program = pid[0] ? programOf(pid[0]) : '';
+  if (GAME.test(program)) game = front;
+  const open = game !== null && windows.exists(game) && !windows.minimised(game);
+  return {
+    program,
+    known: game !== null,
+    front: GAME.test(program) ? 'game' : pid[0] === process.pid ? 'self' : 'other',
+    open,
+    sameScreen: !open || !Number(front) || windows.screen(front, 2) === windows.screen(game, 2),
+  };
+}
+
+// The game counts as in front while our own list is being used, or while a program on another screen is.
+const inFront = (seen) => seen.front === 'game' || (seen.open && (seen.front === 'self' || !seen.sameScreen));
+
+// mod: { alive, inWorld } from position.js. Only the mod can tell a world from the main menu.
+function create() {
+  let quietSince = null;
+  return function isPresent(seen, mod, hasMod, now = Date.now()) {
+    if (!seen) return true;
+    if (!seen.open || mod.alive) quietSince = null;
+    else quietSince ??= now;
+    // If the game's program ever gets another name, the mod still says when it is being played.
+    if (!seen.known && mod.inWorld) return seen.program.toLowerCase() !== 'explorer.exe';
+    if (!inFront(seen)) return false;
+    if (mod.alive) return mod.inWorld;
+    // Silent at first while the game starts. If it stays silent, a game update has probably broken it.
+    return !hasMod || now - quietSince > QUIET;
+  };
+}
+
+module.exports = { QUIET, create, look };
