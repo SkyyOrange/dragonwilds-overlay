@@ -217,7 +217,8 @@ function rememberView() {
 function applyView() {
   const v = settings.views[settings.mode] ?? settings.views.own;
   if (v) map.setView([v.lat, v.lng], v.zoom, { animate: false });
-  else map.fitBounds(WORLD, { animate: false });
+  // Keep the whole map clear of the list, which matters on smaller screens.
+  else map.fitBounds(WORLD, { animate: false, paddingTopLeft: [362, 0] });
 }
 
 function setMode(mode) {
