@@ -1,10 +1,10 @@
 # Dragonwilds Overlay
 
-A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs and quests are. It draws on top of the screen and can watch the screen to see where the game's map is. It doesn't read or change the game itself, and screen pictures are never saved or sent anywhere.
+A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs and quests are. It draws on top of the screen and can watch the screen to see where the game's map is. The app doesn't read or change the game itself, and screen pictures are never saved or sent anywhere. An optional [game mod](mod/README.md) lets the minimap follow you.
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.4.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.5.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Press **Alt+M** to show or hide the overlay.
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
@@ -14,13 +14,19 @@ An internet connection is needed for the map picture. The marker locations are b
 ### Two ways to view
 
 - **Overlay map** shows a full map of Ashenfall over the game.
-- **On game map** puts the markers on the game's own map. Press **Alt+L**, then open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it.
+- **On game map** puts the markers on the game's own map. Open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it. You can leave the list open: the mouse works on the list when it's over it, and on the game everywhere else.
 
 If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps.
 
 Windows leaves the overlay out of screenshots and recordings, because the overlay hides itself from screen capture so it doesn't see its own markers.
 
-**Alt+L** keeps the overlay up while you play, and all clicks and keys go to the game. **Overlay map** shrinks to a small map in the corner, showing whatever was in the middle of the big one. **On game map** leaves the markers in place. Press Alt+L again for the full overlay. The corner and size are under Settings. Both shortcuts can be changed under Settings.
+**Alt+L** keeps the overlay up while you play, and all clicks and keys go to the game. **Overlay map** leaves only the minimap. **On game map** leaves the minimap and the markers. Press Alt+L again for the full overlay. Both shortcuts can be changed under Settings.
+
+### Minimap
+
+The minimap shows the same markers as the big map. Drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. Do this before pressing Alt+L, because then the mouse belongs to the game. **Minimap** in the top bar turns it on or off. It hides itself while the game's own map is found on screen.
+
+With the [optional mod](mod/README.md) installed, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
 ## Develop
 

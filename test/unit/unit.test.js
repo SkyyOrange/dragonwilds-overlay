@@ -78,3 +78,9 @@ test('track finds the view most matches agree on, and rejects scattered ones', (
   for (const k of ['scale', 'x', 'y']) assert.ok(Math.abs(got[k] - view[k]) < 0.01, `${k} ${got[k]}`);
   assert.strictEqual(Track.solve(bad, { minAgree: 10 }), null);
 });
+
+test('position lines are read only when complete and real', () => {
+  const { parse } = require('../../src/position');
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4 });
+  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', '0.0 0.0 0.0 0.0 4 end', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
+});

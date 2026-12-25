@@ -15,7 +15,7 @@ let page;
 
 async function launch() {
   const exe = process.env.APP_EXE;
-  app = await _electron.launch({ executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
+  app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
   page.on('pageerror', (e) => { throw e; });
   page.on('console', (m) => { if (m.type() === 'error') console.log('app:', m.text()); });
@@ -114,27 +114,68 @@ test('choices survive a restart', async () => {
   assert.strictEqual(await page.getAttribute('#mode-game', 'aria-checked'), 'true');
 });
 
-test('playing with our own map shrinks it to a corner, and back', async () => {
+test('playing leaves only the minimap, which can be moved, resized and remembers', async () => {
   await page.click('#mode-own');
-  await page.evaluate(() => map.setView([60000, 100000], 2, { animate: false }));
-  const look = () => page.evaluate(() => {
-    const r = document.getElementById('map').getBoundingClientRect();
-    const c = map.getCenter();
-    return { w: r.width, right: innerWidth - r.right, top: r.top, full: r.width === innerWidth, x: c.lng, y: c.lat, size: map.getSize().x };
-  });
+  const box = () => page.evaluate(() => { const r = document.getElementById('mini').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); });
+  const pull = async (sel, dx, dy) => {
+    const b = await page.locator(sel).boundingBox();
+    const from = sel === '#mini-bar' ? [b.x + 20, b.y + 8] : [b.x + 10, b.y + 10];
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0] + dx, from[1] + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const start = await box();
+  await pull('#mini-bar', -120, 60);
+  await pull('#mini-size', 50, 40);
+  assert.deepStrictEqual(await box(), [start[0] - 120, start[1] + 60, start[2] + 50, start[3] + 40]);
+  await pull('#mini-bar', 9000, 9000);
+  const [x, y, w, h] = await box();
+  const [iw, ih] = await page.evaluate(() => [innerWidth, innerHeight]);
+  assert.ok(x + w <= iw && y + h <= ih, 'stays on screen');
+  await pull('#mini-bar', -200, -200);
   await page.evaluate(() => overlay.lock());
-  await page.waitForSelector('body.corner');
-  const small = await look();
-  assert.deepStrictEqual([small.w, small.right, small.top], [380, 16, 16]);
-  assert.ok(small.size < 381 && Math.abs(small.x - 100000) < 1500 && Math.abs(small.y - 60000) < 1500, JSON.stringify(small));
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#map')));
+  assert.ok(await page.isVisible('#mini-map'));
+  assert.ok(!(await page.isVisible('#mini-bar')));
   assert.strictEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused()), false);
-  await page.waitForTimeout(1200);
-  await shot('corner');
+  await page.waitForTimeout(600);
+  assert.deepStrictEqual([Math.round((await page.evaluate(() => overlay.getSettings())).mini.w)], [start[2] + 50]);
   // What a second launch does: bring the full overlay back.
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
-  await page.waitForSelector('body:not(.corner)');
-  const big = await look();
-  assert.ok(big.full && Math.abs(big.x - 100000) < 1500, JSON.stringify(big));
+  await page.waitForSelector('body:not(.locked)');
+  assert.ok(await page.isVisible('#map'));
+});
+
+test('minimap follows the player from the mod file, and copes when it stops', async () => {
+  const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
+  let n = 0;
+  const put = (px, py, yaw) => fs.writeFileSync(file, `${px}.0 ${py}.0 5.0 ${yaw}.0 ${++n} end\n`);
+  const centre = () => page.evaluate(() => { const c = mini.map.getCenter(); return [c.lng, c.lat]; });
+  for (const [px, py, yaw] of [[60000, 90000, 0], [61000, 91000, 90], [62000, 91500, 45]]) {
+    put(px, py, yaw);
+    await page.waitForTimeout(250);
+  }
+  const [cx, cy] = await centre();
+  assert.ok(Math.hypot(cx - 62000, cy - 91500) < 300, `${cx},${cy}`);
+  assert.strictEqual(await page.locator('#mini .player svg').evaluate((e) => e.style.transform), 'rotate(45deg)');
+  assert.ok(await page.isVisible('#mini-follow'));
+  await shot('minimap');
+  // Dragging the picture stops following until asked again.
+  const b = await page.locator('#mini-map').boundingBox();
+  await page.mouse.move(b.x + 100, b.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 40, b.y + 60, { steps: 5 });
+  await page.mouse.up();
+  put(62500, 91500, 45);
+  await page.waitForTimeout(250);
+  assert.strictEqual(await page.getAttribute('#mini-follow', 'aria-pressed'), 'false');
+  assert.ok(Math.hypot((await centre())[0] - 62500, (await centre())[1] - 91500) > 500);
+  await page.click('#mini-follow');
+  assert.ok(Math.abs((await centre())[0] - 62500) < 300);
+  await page.waitForTimeout(3300);
+  assert.strictEqual(await page.locator('.player').count(), 0);
 });
 
 test('markers follow the game map as it moves, zooms and closes', async () => {
@@ -162,7 +203,19 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   };
   await page.evaluate(() => { settings.follow = true; for (const e of entries.slice(0, 12)) enable(e); });
   await page.click('#mode-game');
-  await page.evaluate(() => overlay.lock());
+  // With the list open, the mouse belongs to the game except over our own controls.
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake);
+    const set = w.setIgnoreMouseEvents.bind(w);
+    w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring = v; set(v, o); };
+  });
+  const ignoring = async (x, y) => { await page.mouse.move(x, y); await page.waitForTimeout(80); return app.evaluate(() => globalThis.ignoring); };
+  assert.strictEqual(await ignoring(600, 500), true);
+  assert.strictEqual(await ignoring(100, 300), false);
+  assert.strictEqual(await ignoring(620, 500), true);
+  // Only Windows can keep our own list out of the picture of the screen, so elsewhere hide it.
+  const windows = process.platform === 'win32';
+  if (!windows) await page.evaluate(() => overlay.lock());
   let v = [0.6, -2000, -2200];
   await place(...v);
   const times = [await settle(v, 15000)];
@@ -206,7 +259,8 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
   await page.waitForSelector('body.searching', { state: 'attached', timeout: 5000 });
   console.log(`settled after ms: ${times}`);
-  await app.evaluate(({ app: a }) => { globalThis.fake.destroy(); a.emit('second-instance'); });
+  await app.evaluate(() => globalThis.fake.destroy());
+  if (!windows) await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
 });
 

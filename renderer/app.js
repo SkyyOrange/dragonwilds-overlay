@@ -1,4 +1,4 @@
-/* global L, Align, Follow, overlay */
+/* global L, Align, Follow, Minimap, overlay */
 const $ = (id) => document.getElementById(id);
 const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
 const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
@@ -28,9 +28,10 @@ const map = L.map('map', {
   crs, minZoom: -1, maxZoom: 8, zoomSnap: 0, wheelPxPerZoomLevel: 100,
   zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false,
 });
-L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
+const tiles = () => L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
   bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
-}).addTo(map);
+});
+tiles().addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
 
 const Mark = L.CircleMarker.extend({
@@ -111,7 +112,9 @@ let visible = true;
 let following = false;
 const active = new Map(); // id -> { layer, color }
 
-const markRadius = () => Math.round(Math.max(8, Math.min(15, 6 + map.getZoom() * 2)) * settings.markerSize);
+const badgeRadius = (zoom) => Math.round(Math.max(8, Math.min(15, 6 + zoom * 2)) * settings.markerSize);
+const markRadius = () => badgeRadius(map.getZoom());
+let mini;
 
 function tooltip(entry, [, , label, desc]) {
   const el = document.createElement('div');
@@ -140,11 +143,13 @@ function enable(entry) {
   layer.bindTooltip((mark) => tooltip(entry, mark.point), { sticky: true, direction: 'top', offset: [0, -8] });
   layer.addTo(map);
   active.set(entry.id, { layer, color });
+  mini.add(entry, color, (p) => tooltip(entry, p));
 }
 
 function disable(id) {
   active.get(id)?.layer.remove();
   active.delete(id);
+  mini.remove(id);
 }
 
 function saveEnabled() {
@@ -263,7 +268,7 @@ function showCount() {
 // ---- Overlay map or game map ---------------------------------------------
 let saveTimer;
 function rememberView() {
-  if (aligning || following || document.body.classList.contains('corner')) return;
+  if (aligning || following) return;
   clearTimeout(saveTimer);
   const c = map.getCenter();
   settings.views[settings.mode] = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
@@ -288,31 +293,46 @@ function setMode(mode) {
   applyView();
 }
 
-// The small map shows whatever was in the middle of the big one.
-function setPlaying(value) {
-  const { classList } = document.body;
-  classList.toggle('locked', value);
-  const corner = value && settings.mode === 'own';
-  if (corner === classList.contains('corner')) return;
-  const centre = map.getCenter();
-  const zoom = map.getZoom();
-  if (corner) settings.views.own = { lat: centre.lat, lng: centre.lng, zoom };
-  classList.add('corner');
-  map.invalidateSize({ animate: false, pan: false });
-  if (corner) map.setView(centre, zoom, { animate: false });
-  else {
-    const view = settings.views.own;
-    classList.remove('corner');
-    // Resizing reports a move, which would otherwise replace the remembered view.
-    map.invalidateSize({ animate: false, pan: false });
-    settings.views.own = view;
-    applyView();
-  }
+// ---- Mouse ---------------------------------------------------------------
+// Over the game's map, everything except our own controls lets the mouse through to the game.
+let through = false;
+let holding = false; // a button went down on one of our controls
+
+function setThrough(value) {
+  if (value === through) return;
+  through = value;
+  overlay.mouseThrough(value);
 }
 
-function applyCorner() {
-  document.body.dataset.corner = settings.corner;
-  document.documentElement.style.setProperty('--corner-size', `${settings.cornerSize}px`);
+function checkMouse(x, y) {
+  if (document.body.classList.contains('locked')) return;
+  const ours = !following || document.querySelector('dialog[open]')
+    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini');
+  if (!holding) setThrough(!ours);
+}
+addEventListener('mousemove', (e) => checkMouse(e.clientX, e.clientY), true);
+addEventListener('pointerdown', () => { holding = true; }, true);
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
+
+// ---- Player --------------------------------------------------------------
+const arrows = [];
+
+function showPlayer(where) {
+  mini.setPlayer(where);
+  if (!where) { for (const a of arrows.splice(0)) a.remove(); return; }
+  if (!arrows.length) {
+    for (const m of [map, mini.map]) {
+      arrows.push(L.marker([0, 0], {
+        interactive: false, zIndexOffset: 1000,
+        icon: L.divIcon({ className: 'player', iconSize: [26, 26], html: '<svg viewBox="-13 -13 26 26"><path d="M11 0L-8 8L-4 0L-8 -8Z"/></svg>' }),
+      }).addTo(m));
+    }
+  }
+  for (const a of arrows) {
+    a.setLatLng([where.y, where.x]);
+    // The game counts degrees clockwise from east, the same as CSS.
+    a.getElement().firstChild.style.transform = `rotate(${where.yaw}deg)`;
+  }
 }
 
 // ---- Following the game's map ----------------------------------------------
@@ -328,10 +348,11 @@ function updateFollow() {
   if (want === following) return;
   following = want;
   document.body.classList.toggle('searching', want);
+  if (!want) { document.body.classList.remove('tracking'); setThrough(false); }
   canMove(!want); // the game's map decides the view
   motion = null;
   if (!want) { Follow.stop(); hint(''); return; }
-  hint(`Press ${settings.lockKey}, then open the game's map. Your markers appear on it and move with it.`);
+  hint("Open the game's map. Your markers appear on it and move with it. You can use the game and this list together.");
   Follow.start(placeOnGameMap).catch((e) => followFailed(e.message));
 }
 
@@ -353,6 +374,7 @@ let coasting = 0;
 function placeOnGameMap({ view, width, at, error }) {
   if (error) { followFailed(error); return; }
   document.body.classList.toggle('searching', !view);
+  document.body.classList.toggle('tracking', !!view);
   if (!view) { motion = null; return; }
   hint('');
   let vx = 0;
@@ -539,6 +561,21 @@ async function init() {
     $('tabs').append(b);
   }
 
+  let saveMini;
+  mini = Minimap.create({
+    crs, tiles, Mark, badgeRadius,
+    save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
+  }, settings.mini);
+  const showMini = (value) => {
+    mini.setOn(value);
+    $('mini-toggle').setAttribute('aria-pressed', value);
+    overlay.setSettings({ mini: settings.mini });
+  };
+  $('mini-toggle').setAttribute('aria-pressed', settings.mini.on);
+  $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
+  $('mini-close').addEventListener('click', () => showMini(false));
+  overlay.onPosition(showPlayer);
+
   setMode(settings.mode);
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const id of settings.enabled) if (byId.has(id)) enable(byId.get(id));
@@ -555,14 +592,8 @@ async function init() {
   $('opacity').addEventListener('input', (e) => setAlpha(e.target.value));
   $('opacity').addEventListener('change', (e) => overlay.setSettings({ opacity: Number(e.target.value) }));
   $('marker-size').value = settings.markerSize;
-  $('marker-size').addEventListener('input', (e) => { settings.markerSize = Number(e.target.value); resizeMarks(); });
+  $('marker-size').addEventListener('input', (e) => { settings.markerSize = Number(e.target.value); resizeMarks(); mini.resize(); });
   $('marker-size').addEventListener('change', () => overlay.setSettings({ markerSize: settings.markerSize }));
-
-  $('corner').value = settings.corner;
-  $('corner-size').value = settings.cornerSize;
-  applyCorner();
-  $('corner').addEventListener('change', (e) => { settings.corner = e.target.value; applyCorner(); overlay.setSettings({ corner: settings.corner }); });
-  $('corner-size').addEventListener('change', (e) => { settings.cornerSize = Number(e.target.value); applyCorner(); overlay.setSettings({ cornerSize: settings.cornerSize }); });
 
   $('search').addEventListener('input', renderList);
   $('clear').addEventListener('click', () => { for (const id of [...active.keys()]) disable(id); saveEnabled(); renderList(); });
@@ -595,7 +626,12 @@ async function init() {
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
   overlay.onLocked((value) => {
     if (value && aligning) endAlign();
-    setPlaying(value);
+    document.body.classList.toggle('locked', value);
+    through = false; // the main process has just decided who gets the mouse
+    holding = false;
+    // The big map was hidden, so its size needs measuring again.
+    if (!value) map.invalidateSize({ animate: false, pan: false });
+    if (value) document.activeElement?.blur();
   });
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;

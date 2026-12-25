@@ -33,5 +33,6 @@ jobs:
           name: DragonwildsOverlay
           path: |
             dist/DragonwildsOverlay-*.exe
+            mod/**
             shots/*.png
           if-no-files-found: warn

@@ -2,6 +2,7 @@ const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain
 const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
+const position = require('./position');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -26,6 +27,7 @@ function start() {
   settings = settingsFile.load(settingsPath);
   createWindow();
   createTray();
+  position.watch((where) => win.webContents.send('position', where));
   const failed = registerKeys();
   if (failed.length) {
     dialog.showErrorBox('Shortcut already in use',
@@ -112,7 +114,8 @@ function toggle() {
 function setLocked(value) {
   if (!win) return;
   locked = value;
-  win.setIgnoreMouseEvents(value);
+  // Forwarding still tells us where the mouse is, so names can appear over the game's map.
+  win.setIgnoreMouseEvents(value, { forward: true });
   if (value) {
     // Hiding hands focus back to the game. Showing inactive then leaves it there.
     if (win.isVisible()) win.hide();
@@ -172,6 +175,10 @@ ipcMain.handle('keys:set', (_e, change) => {
     registerKeys();
   } else settingsFile.save(settingsPath, settings);
   return { ok: !failed.length, toggleKey: settings.toggleKey, lockKey: settings.lockKey };
+});
+// With the list open over the game's map, only the list itself takes the mouse.
+ipcMain.handle('mouse:through', (_e, value) => {
+  if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
 });
 ipcMain.handle('overlay:hide', () => hide());
 ipcMain.handle('overlay:lock', () => setLocked(true));

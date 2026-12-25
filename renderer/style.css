@@ -28,14 +28,31 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .leaflet-tooltip b { display: block; font-weight: 600; }
 .leaflet-tooltip span { color: var(--dim); }
 
-/* While playing, our own map shrinks to a corner so the game stays visible. */
-.corner #map { inset: auto; width: var(--corner-size); height: calc(var(--corner-size) * .8); border: 2px solid var(--ground); border-radius: 8px; }
-.corner[data-corner^=top] #map { top: 16px; }
-.corner[data-corner^=bottom] #map { bottom: 16px; }
-.corner[data-corner$=left] #map { left: 16px; }
-.corner[data-corner$=right] #map { right: 16px; }
 input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
-select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; }
+/* While playing with our own map, only the small one stays so the game is visible. */
+.locked:not(.game) #map { display: none; }
+
+#mini {
+  position: absolute; z-index: 999; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--ground); border: 2px solid var(--ground); border-radius: 8px;
+}
+#mini-bar { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; cursor: move; user-select: none; touch-action: none; }
+#mini-bar span { flex: 1; color: var(--dim); }
+#mini-map { flex: 1; background: rgb(94 119 117 / var(--map-alpha, .9)); }
+#mini-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; z-index: 1000;
+  background: linear-gradient(135deg, transparent 50%, var(--gold) 50%); }
+.locked #mini-bar, .locked #mini-size, .aligning #mini { display: none; }
+#mini .leaflet-overlay-pane { visibility: visible; }
+#mini .leaflet-tile-pane { display: block; }
+/* The game's own map is open, so the small one would only cover it. */
+.game.tracking #mini { visibility: hidden; }
+.game.tracking #mini .leaflet-overlay-pane { visibility: hidden; }
+button[aria-pressed=true] { border-color: var(--gold); }
+button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent; }
+
+.player { pointer-events: none; }
+.player svg { width: 26px; height: 26px; overflow: visible; }
+.player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 
 #panel {
   position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
