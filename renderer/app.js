@@ -1,4 +1,4 @@
-/* global L, Align, overlay */
+/* global L, Align, Follow, overlay */
 const $ = (id) => document.getElementById(id);
 const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
 const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
@@ -61,6 +61,8 @@ let entries = []; // one per resource, mob, quest or place type
 let tab = 'resources';
 let expanded = null;
 let aligning = null;
+let visible = true;
+let following = false;
 const active = new Map(); // id -> { layer, color }
 
 const markRadius = () => Math.max(3.5, Math.min(9, 3.5 + map.getZoom())) * settings.markerSize;
@@ -103,8 +105,11 @@ function saveEnabled() {
   overlay.setSettings({ enabled: [...active.keys()] });
 }
 
+let lastRadius;
 function resizeMarks() {
   const r = markRadius();
+  if (r === lastRadius) return;
+  lastRadius = r;
   for (const { layer } of active.values()) layer.eachLayer((m) => m.setRadius(r));
 }
 
@@ -207,7 +212,7 @@ function showCount() {
 // ---- Overlay map or game map ---------------------------------------------
 let saveTimer;
 function rememberView() {
-  if (aligning || document.body.classList.contains('corner')) return;
+  if (aligning || following || document.body.classList.contains('corner')) return;
   clearTimeout(saveTimer);
   const c = map.getCenter();
   settings.views[settings.mode] = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
@@ -228,7 +233,7 @@ function setMode(mode) {
   $('mode-own').setAttribute('aria-checked', mode === 'own');
   $('mode-game').setAttribute('aria-checked', mode === 'game');
   $('opacity-label').hidden = mode === 'game';
-  $('align').hidden = mode === 'own';
+  updateFollow();
   applyView();
 }
 
@@ -259,6 +264,48 @@ function applyCorner() {
   document.documentElement.style.setProperty('--corner-size', `${settings.cornerSize}px`);
 }
 
+// ---- Following the game's map ----------------------------------------------
+const MAP_PIXELS = 8208; // width of the picture data/map-index.bin was made from
+
+function canMove(value) {
+  for (const h of [map.dragging, map.scrollWheelZoom]) value ? h.enable() : h.disable();
+}
+
+function updateFollow() {
+  const want = settings.mode === 'game' && settings.follow && visible && !aligning;
+  $('align').hidden = settings.mode === 'own' || settings.follow;
+  if (want === following) return;
+  following = want;
+  document.body.classList.toggle('searching', want);
+  canMove(!want); // the game's map decides the view
+  if (!want) { Follow.stop(); hint(''); return; }
+  hint(`Press ${settings.lockKey}, then open the game's map. Your markers appear on it and move with it.`);
+  Follow.start(placeOnGameMap).catch((e) => followFailed(e.message));
+}
+
+function followFailed(message) {
+  console.error('Following stopped:', message);
+  settings.follow = false; // not saved, so the next start tries again
+  $('follow').checked = false;
+  updateFollow();
+  hint('The overlay couldn\'t watch the screen for the game\'s map. Use "Line up" to place the markers yourself.', true);
+}
+
+function placeOnGameMap({ view, width, error }) {
+  if (error) { followFailed(error); return; }
+  document.body.classList.toggle('searching', !view);
+  if (!view) return;
+  hint('');
+  const css = innerWidth / width;
+  const placed = { scale: (view.scale * css * MAP_PIXELS) / 384, offset: { x: view.x * css, y: view.y * css } };
+  const centre = crs.pointToLatLng(L.point(Align.centre(placed, map.getSize())), 0);
+  const zoom = Math.log2(placed.scale);
+  // Skip tiny wobble so still markers look still.
+  const moved = map.latLngToContainerPoint(centre).distanceTo(map.getSize().divideBy(2));
+  if (moved < 1.5 && Math.abs(zoom - map.getZoom()) < 0.003) return;
+  map.setView(centre, zoom, { animate: false });
+}
+
 function hint(text, bad = false, ms = 0) {
   clearTimeout(hint.timer);
   $('hint').textContent = text;
@@ -275,7 +322,8 @@ const STEPS = [
 ];
 
 function startAlign() {
-  aligning = { picks: [], pin: null };
+  aligning = { picks: [] };
+  updateFollow();
   document.body.classList.add('aligning');
   alignStep();
 }
@@ -428,9 +476,21 @@ async function init() {
   $('clear').addEventListener('click', () => { for (const id of [...active.keys()]) disable(id); saveEnabled(); renderList(); });
   $('mode-own').addEventListener('click', () => setMode('own'));
   $('mode-game').addEventListener('click', () => {
-    const first = !settings.views.game;
+    const first = !settings.views.game && !settings.follow;
     setMode('game');
     if (first) startAlign();
+  });
+  $('follow').checked = settings.follow;
+  $('follow').addEventListener('change', (e) => {
+    settings.follow = e.target.checked;
+    updateFollow();
+    overlay.setSettings({ follow: settings.follow });
+  });
+  // Switching to play hides the window for a moment, so wait before treating it as hidden.
+  let hiding;
+  overlay.onVisible((value) => {
+    clearTimeout(hiding);
+    hiding = setTimeout(() => { visible = value; updateFollow(); }, value ? 0 : 600);
   });
   $('align').addEventListener('click', startAlign);
   $('lock').addEventListener('click', () => overlay.lock());

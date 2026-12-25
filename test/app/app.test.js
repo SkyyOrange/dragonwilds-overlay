@@ -18,6 +18,7 @@ async function launch() {
   app = await _electron.launch({ executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
   page.on('pageerror', (e) => { throw e; });
+  page.on('console', (m) => { if (m.type() === 'error') console.log('app:', m.text()); });
   await page.waitForSelector('body[data-ready]');
 }
 const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
@@ -70,7 +71,7 @@ test('quest details show where to start and zoom to its places', async () => {
 });
 
 test('lining up puts markers where the player clicked', async () => {
-  await page.evaluate(() => map.fitBounds(WORLD, { animate: false }));
+  await page.evaluate(() => { settings.follow = false; overlay.setSettings({ follow: false }); map.fitBounds(WORLD, { animate: false }); });
   await page.click('#mode-game');
   await page.waitForSelector('body.aligning');
   await shot('align');
@@ -134,6 +135,53 @@ test('playing with our own map shrinks it to a corner, and back', async () => {
   await page.waitForSelector('body:not(.corner)');
   const big = await look();
   assert.ok(big.full && Math.abs(big.x - 100000) < 1500, JSON.stringify(big));
+});
+
+test('markers follow the game map as it moves, zooms and closes', async () => {
+  await app.evaluate(async ({ BrowserWindow, screen }, file) => {
+    const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, focusable: false });
+    globalThis.fake = w;
+    await w.loadFile(file);
+    await w.webContents.executeJavaScript('loaded');
+    BrowserWindow.getAllWindows().find((x) => x !== w).moveTop();
+  }, path.join(__dirname, 'game.html'));
+  const place = (...v) => app.evaluate((_e, args) => globalThis.fake.webContents.executeJavaScript(`place(${args})`), v);
+  // How far a known spot's marker is from where the fake game shows it, in pixels.
+  const spot = [4300, 4300];
+  const error = ([scale, x, y]) => page.evaluate(([mx, my, s, ox, oy]) => {
+    if (document.body.classList.contains('searching')) return Infinity;
+    const p = map.latLngToContainerPoint(crs.pointToLatLng(L.point(mx, my).multiplyBy(384 / 8208), 0));
+    return Math.hypot(p.x - (mx * s + ox), p.y - (my * s + oy));
+  }, [...spot, scale, x, y]);
+  const settle = async (v, ms) => {
+    const t = Date.now();
+    let e;
+    do { await page.waitForTimeout(40); e = await error(v); } while (e > 6 && Date.now() - t < ms);
+    assert.ok(e <= 6, `off by ${e} px at ${v}`);
+    return Date.now() - t;
+  };
+  await page.evaluate(() => { settings.follow = true; for (const e of entries.slice(0, 12)) enable(e); });
+  await page.click('#mode-game');
+  await page.evaluate(() => overlay.lock());
+  let v = [0.6, -2000, -2200];
+  await place(...v);
+  const times = [await settle(v, 15000)];
+  for (let i = 0; i < 12; i++) {
+    v = [0.6, v[1] + 25, v[2] + 15];
+    await place(...v);
+    await page.waitForTimeout(30);
+  }
+  times.push(await settle(v, 3000));
+  await shot('following');
+  for (const next of [[0.5, -1600, -1800], [0.35, -1000, -1200], [0.9, -3300, -3500], [0.12, 100, 0]]) {
+    await place(...next);
+    times.push(await settle(next, 5000));
+  }
+  await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
+  await page.waitForSelector('body.searching', { state: 'attached', timeout: 5000 });
+  console.log(`settled after ms: ${times}`);
+  await app.evaluate(({ app: a }) => { globalThis.fake.destroy(); a.emit('second-instance'); });
+  await page.waitForSelector('body:not(.locked)');
 });
 
 test('stays responsive with everything switched on', async () => {

@@ -9,6 +9,7 @@ const DEFAULTS = {
   markerSize: 1,
   corner: 'top-right', // where the small map sits while playing
   cornerSize: 380,
+  follow: true, // markers track the game's map by watching the screen
   enabled: [],
   views: {},
 };
@@ -45,6 +46,7 @@ function clean(s) {
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     corner: ['top-right', 'top-left', 'bottom-right', 'bottom-left'].includes(s.corner) ? s.corner : DEFAULTS.corner,
     cornerSize: within(s.cornerSize, 240, 640, DEFAULTS.cornerSize),
+    follow: s.follow !== false,
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,
   };

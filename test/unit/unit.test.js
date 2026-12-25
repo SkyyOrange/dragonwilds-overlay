@@ -66,3 +66,15 @@ test('shipped data is complete and inside the map', async () => {
   }
   for (const q of data.quests) assert.ok(!/[[\]{}|]/.test(q.start + q.needs), `${q.name} has leftover wiki markup`);
 });
+
+test('track finds the view most matches agree on, and rejects scattered ones', () => {
+  const Track = require('../../src/track');
+  const view = { scale: 0.4, x: -300, y: 120 };
+  let seed = 7;
+  const r = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  const good = Array.from({ length: 20 }, () => { const mx = 1000 + r(2000); const my = r(2000); return { mx, my, sx: mx * 0.4 - 300, sy: my * 0.4 + 120, scale: 0.41, tol: 2.5 }; });
+  const bad = Array.from({ length: 60 }, () => ({ mx: r(8000), my: r(8000), sx: r(960), sy: r(540), scale: 0.4, tol: 2.5 }));
+  const got = Track.solve([...bad, ...good], { minAgree: 10 });
+  for (const k of ['scale', 'x', 'y']) assert.ok(Math.abs(got[k] - view[k]) < 0.01, `${k} ${got[k]}`);
+  assert.strictEqual(Track.solve(bad, { minAgree: 10 }), null);
+});

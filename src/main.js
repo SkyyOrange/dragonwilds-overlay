@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
@@ -52,12 +52,18 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // The overlay is never the focused window during play, but must keep up with the game.
+      backgroundThrottling: false,
     },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.session.setPermissionRequestHandler((_wc, _permission, done) => done(false));
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'display-capture'));
+  // Keep our own markers out of the picture when watching the screen for the game's map.
+  win.setContentProtection(true);
+  win.on('show', () => win.webContents.send('visible', true));
+  win.on('hide', () => win.webContents.send('visible', false));
   // Identify ourselves to the wiki's tile server instead of posing as an ordinary browser.
   win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
     done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
@@ -140,6 +146,14 @@ function quit() {
 }
 
 ipcMain.handle('data:get', () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'markers.json'), 'utf8')));
+ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
+ipcMain.handle('screen:source', async () => {
+  const display = screen.getDisplayMatching(win.getBounds());
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+  const source = sources.find((s) => s.display_id === String(display.id)) ?? sources[0];
+  if (!source) throw new Error('No screen to watch');
+  return { id: source.id, ...display.size };
+});
 ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:set', (_e, change) => {
   // Shortcuts go through keys:set, which checks that they work.

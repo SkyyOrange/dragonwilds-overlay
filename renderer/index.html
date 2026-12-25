@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://maps.runescape.wiki">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src data:; media-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://maps.runescape.wiki">
 <title>Dragonwilds Overlay</title>
 <link rel="stylesheet" href="../node_modules/leaflet/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
@@ -43,6 +43,7 @@
   <label>Play with overlay <button id="set-lock" class="key"></button></label>
   <p id="key-message" role="status">Select a shortcut, then press the new keys.</p>
   <label>Marker size <input id="marker-size" type="range" min="0.6" max="2" step="0.1"></label>
+  <label>Markers follow the game's map <input id="follow" type="checkbox"></label>
   <label>Corner map position
     <select id="corner">
       <option value="top-right">Top right</option>
@@ -65,6 +66,7 @@
 
 <script src="../node_modules/leaflet/dist/leaflet.js"></script>
 <script src="../src/align.js"></script>
+<script src="follow.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

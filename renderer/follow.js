@@ -1,0 +1,71 @@
+// Watches the screen and reports where the game's map is, so the markers can sit on it.
+/* global overlay */
+(function () {
+  const IDLE_MS = 1200; // between looks while the game's map isn't open
+  let worker;
+  let stream;
+  let video;
+  let timer;
+  let run = 0; // changes on every start and stop, so late answers are ignored
+  let onResult;
+  let fresh = false;
+
+  async function openScreen() {
+    const { id, width, height } = await overlay.screenSource();
+    // Small enough to be quick, large enough to keep the map's details on wide screens.
+    const w = Math.round(Math.max(960, (540 * width) / height));
+    return navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: w, maxHeight: Math.round((w * height) / width), maxFrameRate: 30 } },
+    });
+  }
+
+  async function look(mine) {
+    if (mine !== run) return;
+    // Nothing on screen changed, so the last answer still holds.
+    if (!fresh || !video.videoWidth) { timer = setTimeout(look, 30, mine); return; }
+    fresh = false;
+    const frame = await createImageBitmap(video);
+    if (mine !== run) { frame.close(); return; }
+    worker.postMessage({ frame }, [frame]);
+  }
+
+  async function start(callback) {
+    stop();
+    const mine = run;
+    onResult = callback;
+    if (!worker) {
+      worker = new Worker('tracker.js');
+      worker.postMessage({ index: await overlay.getMapIndex() });
+    }
+    const s = await openScreen();
+    if (mine !== run) { s.getTracks().forEach((t) => t.stop()); return; }
+    stream = s;
+    video = Object.assign(document.createElement('video'), { srcObject: s, muted: true });
+    const mark = () => { fresh = true; if (mine === run) video.requestVideoFrameCallback(mark); };
+    video.requestVideoFrameCallback(mark);
+    worker.onerror = (e) => { if (mine === run) onResult({ error: e.message }); };
+    worker.onmessage = ({ data }) => {
+      if (mine !== run) return;
+      onResult(data);
+      if (data.error) return;
+      // While the game's map is closed, wait before the next look to leave the processor to the game.
+      if (!data.view) fresh = true;
+      timer = setTimeout(look, data.view ? 0 : IDLE_MS, mine);
+    };
+    await video.play();
+    look(mine);
+  }
+
+  function stop() {
+    run++;
+    clearTimeout(timer);
+    fresh = false;
+    worker?.postMessage({ forget: true });
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    if (video) video.srcObject = null;
+  }
+
+  window.Follow = { start, stop };
+})();
