@@ -22,6 +22,14 @@
     function layout() {
       place.w = Math.min(Math.max(place.w, SMALLEST), LARGEST, innerWidth);
       place.h = Math.min(Math.max(place.h, SMALLEST), LARGEST, innerHeight);
+      if (place.round) {
+        // A circle needs a square picture, below the title.
+        const title = document.getElementById('mini-bar').offsetHeight + 8;
+        place.w = Math.min(place.w, innerHeight - title);
+        place.h = place.w + title;
+      }
+      box.classList.toggle('round', place.round);
+      box.style.setProperty('--mini-alpha', place.opacity);
       // Always leave it fully on screen, whatever the screen's size is today.
       place.x = Math.min(Math.max(place.x, 0), innerWidth - place.w);
       place.y = Math.min(Math.max(place.y, 0), innerHeight - place.h);
@@ -122,7 +130,7 @@
     setOn(place.on);
     showFollow();
     addEventListener('resize', () => { if (place.on) layout(); });
-    return { map, add, remove, resize: () => { radius = 0; resize(); }, setPlayer, setOn, place };
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, place };
   }
 
   window.Minimap = { create };

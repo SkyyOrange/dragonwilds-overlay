@@ -7,15 +7,15 @@ const FILE = path.join(process.env.LOCALAPPDATA || require('node:os').tmpdir(), 
 const EVERY = 100; // ms
 const STALE = 3000; // ms without a change before the position is dropped
 
-// One line: "x y z yaw count end". "end" shows that the whole line was written.
+// One line: "x y z yaw count screen end". The screen is "play" or "menu", and the mod before 0.6.0 leaves it out. "end" shows that the whole line was written.
 function parse(text) {
   const parts = text.trim().split(/\s+/);
-  if (parts.length !== 6 || parts[5] !== 'end') return null;
+  if (parts.length < 6 || parts.length > 7 || parts.at(-1) !== 'end') return null;
   const [x, y, z, yaw, count] = parts.slice(0, 5).map(Number);
   if (![x, y, z, yaw, count].every(Number.isFinite)) return null;
   // The game reports exactly 0, 0 while a world is still loading.
   if (x === 0 && y === 0) return null;
-  return { x, y, z, yaw, count };
+  return { x, y, z, yaw, count, menu: parts.length === 7 && parts[5] === 'menu' };
 }
 
 function watch(send, file = FILE) {
@@ -29,10 +29,10 @@ function watch(send, file = FILE) {
     try { now = parse(fs.readFileSync(file, 'utf8')); } catch { /* not there, or being written */ }
     // The count goes up on every write, so standing still isn't mistaken for the game having closed.
     if (now && last && now.count !== last.count) {
-      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw;
+      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
       changed = Date.now();
       known = true;
-      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw });
+      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu });
     }
     if (now) last = now;
     if (known && Date.now() - changed > STALE) { known = false; send(null); }

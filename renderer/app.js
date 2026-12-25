@@ -144,12 +144,14 @@ function enable(entry) {
   layer.addTo(map);
   active.set(entry.id, { layer, color });
   mini.add(entry, color, (p) => tooltip(entry, p));
+  sendToGame();
 }
 
 function disable(id) {
   active.get(id)?.layer.remove();
   active.delete(id);
   mini.remove(id);
+  sendToGame();
 }
 
 function saveEnabled() {
@@ -317,7 +319,15 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type
 // ---- Player --------------------------------------------------------------
 const arrows = [];
 
+let inMenu = false;
+const showInMenu = () => document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
+let playing = false; // the mod is running and in a world
+
 function showPlayer(where) {
+  playing = !!where;
+  inMenu = !!where?.menu;
+  showInMenu();
+  showNative();
   mini.setPlayer(where);
   if (!where) { for (const a of arrows.splice(0)) a.remove(); return; }
   if (!arrows.length) {
@@ -335,6 +345,40 @@ function showPlayer(where) {
   }
 }
 
+// ---- Letting the game draw the markers -----------------------------------------
+let sent = null; // what the mod was last asked to show: { revision, count }
+let shown = null; // its latest answer
+let sending;
+
+function sendToGame() {
+  clearTimeout(sending);
+  sending = setTimeout(async () => {
+    const want = settings.native && settings.mode === 'game' && visible && !aligning;
+    const list = want ? entries.filter((e) => active.has(e.id)) : [];
+    if (!list.length && sent && !sent.count) return;
+    sent = null;
+    showNative();
+    const points = list.flatMap((e, i) => e.points.map((p) => [i, p[0], p[1]]));
+    const revision = await overlay.setGameIcons({
+      size: Math.round(28 * settings.markerSize),
+      pictures: list.map((e) => badge(e.icon, active.get(e.id).color, e.group, 20).toDataURL()),
+      points,
+    });
+    sent = { revision, count: points.length };
+    showNative();
+  }, 300);
+}
+
+function showNative() {
+  const answered = sent?.count > 0 && shown?.revision === sent.revision;
+  const works = playing && answered && shown.ok;
+  document.body.classList.toggle('native', works);
+  $('native-state').textContent = !settings.native || !playing ? ''
+    : works ? 'The game is drawing the markers.'
+      : answered ? 'The game couldn\'t draw them, so the overlay does.'
+        : sent?.count && sent.revision === null ? 'Too many markers for the game, so the overlay draws them.' : '';
+}
+
 // ---- Following the game's map ----------------------------------------------
 const MAP_PIXELS = 8208; // width of the picture data/map-index.bin was made from
 
@@ -345,6 +389,7 @@ function canMove(value) {
 function updateFollow() {
   const want = settings.mode === 'game' && settings.follow && visible && !aligning;
   $('align').hidden = settings.mode === 'own' || settings.follow;
+  sendToGame();
   if (want === following) return;
   following = want;
   document.body.classList.toggle('searching', want);
@@ -483,9 +528,15 @@ function endAlign() {
 }
 
 // ---- Settings ------------------------------------------------------------
+const KEY_NAMES = {
+  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out',
+};
+
 function showKeys() {
-  $('toggle-key').textContent = $('set-toggle').textContent = settings.toggleKey;
-  $('lock-key').textContent = $('set-lock').textContent = settings.lockKey;
+  $('toggle-key').textContent = settings.toggleKey;
+  $('lock-key').textContent = settings.lockKey;
+  for (const b of $('keys').querySelectorAll('button')) b.textContent = settings[b.dataset.key] || 'Off';
 }
 
 // Turns a key press into the shortcut names Electron understands.
@@ -507,23 +558,25 @@ function captureKey(button, name) {
   const say = (text, bad) => { message.textContent = text; message.classList.toggle('bad', !!bad); };
   overlay.pauseKeys();
   button.textContent = 'Press keys';
-  say('Use Ctrl or Alt with a letter, or a function key. Esc cancels.');
+  // Without these two there might be no way back to the overlay.
+  const needed = name === 'toggleKey' || name === 'lockKey';
+  say(`Use Ctrl or Alt with a letter, or a function key. Esc cancels.${needed ? '' : ' Backspace turns it off.'}`);
   const finish = async (value) => {
     removeEventListener('keydown', onKey, true);
     button.removeEventListener('blur', cancel);
     const wanted = value ?? settings[name];
-    const res = await overlay.setKeys({ toggleKey: settings.toggleKey, lockKey: settings.lockKey, [name]: wanted });
-    settings.toggleKey = res.toggleKey;
-    settings.lockKey = res.lockKey;
+    const res = await overlay.setKey(name, wanted);
+    settings[name] = res.key;
     showKeys();
     if (!res.ok) say(`${wanted} is already in use. Try another.`, true);
-    else say(value ? 'Saved.' : 'Not changed.');
+    else say(value === null ? 'Not changed.' : 'Saved.');
   };
   const cancel = () => finish(null);
   const onKey = (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') finish(null);
+    else if (e.key === 'Backspace' && !needed) finish('');
     else {
       const value = shortcutFrom(e);
       if (value) finish(value);
@@ -580,7 +633,19 @@ async function init() {
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const id of settings.enabled) if (byId.has(id)) enable(byId.get(id));
   renderList();
+  for (const [name, text] of Object.entries(KEY_NAMES)) {
+    const b = el('button', { className: 'key' });
+    b.dataset.key = name;
+    b.addEventListener('click', () => captureKey(b, name));
+    $('keys').append(el('label', {}, text, b));
+  }
   showKeys();
+  overlay.onKey((name) => {
+    if (name === 'miniKey') showMini(!settings.mini.on);
+    else if (name === 'modeKey') { if (!aligning) setMode(settings.mode === 'own' ? 'game' : 'own'); }
+    else if (name === 'followKey') mini.setFollow(!settings.mini.follow);
+    else mini.map.setZoom(mini.map.getZoom() + (name === 'zoomInKey' ? 0.5 : -0.5), { animate: false });
+  });
   $('data-date').textContent = data.generated;
 
   map.on('moveend', rememberView);
@@ -593,7 +658,29 @@ async function init() {
   $('opacity').addEventListener('change', (e) => overlay.setSettings({ opacity: Number(e.target.value) }));
   $('marker-size').value = settings.markerSize;
   $('marker-size').addEventListener('input', (e) => { settings.markerSize = Number(e.target.value); resizeMarks(); mini.resize(); });
+  $('marker-size').addEventListener('change', sendToGame);
   $('marker-size').addEventListener('change', () => overlay.setSettings({ markerSize: settings.markerSize }));
+
+  $('mini-opacity').value = settings.mini.opacity;
+  $('mini-round').checked = settings.mini.round;
+  $('mini-menus').checked = settings.mini.hideInMenus;
+  $('mini-menus').addEventListener('change', (e) => { settings.mini.hideInMenus = e.target.checked; showInMenu(); });
+  const styleMini = () => {
+    settings.mini.opacity = Number($('mini-opacity').value);
+    settings.mini.round = $('mini-round').checked;
+    if (settings.mini.on) mini.layout();
+  };
+  $('mini-opacity').addEventListener('input', styleMini);
+  $('mini-round').addEventListener('change', styleMini);
+  for (const id of ['mini-opacity', 'mini-round', 'mini-menus']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  $('native').checked = settings.native;
+  $('native').addEventListener('change', (e) => {
+    settings.native = e.target.checked;
+    sendToGame();
+    showNative();
+    overlay.setSettings({ native: settings.native });
+  });
+  overlay.onGameIcons((value) => { shown = value; showNative(); });
 
   $('search').addEventListener('input', renderList);
   $('clear').addEventListener('click', () => { for (const id of [...active.keys()]) disable(id); saveEnabled(); renderList(); });
@@ -621,8 +708,6 @@ async function init() {
   $('quit').addEventListener('click', () => overlay.quit());
   $('open-settings').addEventListener('click', () => $('settings').showModal());
   $('open-credits').addEventListener('click', () => $('credits').showModal());
-  $('set-toggle').addEventListener('click', (e) => captureKey(e.currentTarget, 'toggleKey'));
-  $('set-lock').addEventListener('click', (e) => captureKey(e.currentTarget, 'lockKey'));
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
   overlay.onLocked((value) => {
     if (value && aligning) endAlign();

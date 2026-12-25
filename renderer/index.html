@@ -49,11 +49,18 @@
 
 <dialog id="settings">
   <h2>Settings</h2>
-  <label>Show or hide <button id="set-toggle" class="key"></button></label>
-  <label>Play with overlay <button id="set-lock" class="key"></button></label>
+  <h3>Shortcuts</h3>
+  <div id="keys"></div>
   <p id="key-message" role="status">Select a shortcut, then press the new keys.</p>
+  <h3>Minimap</h3>
+  <label>Opacity <input id="mini-opacity" type="range" min="0.2" max="1" step="0.05"></label>
+  <label>Round <input id="mini-round" type="checkbox"></label>
+  <label>Hide in menus and build mode (needs the mod) <input id="mini-menus" type="checkbox"></label>
+  <h3>Markers</h3>
   <label>Marker size <input id="marker-size" type="range" min="0.6" max="2" step="0.1"></label>
   <label>Markers follow the game's map <input id="follow" type="checkbox"></label>
+  <label>Let the game draw the markers (needs the mod) <input id="native" type="checkbox"></label>
+  <p id="native-state" role="status"></p>
   <form method="dialog"><button>Done</button></form>
 </dialog>
 

@@ -81,6 +81,23 @@ test('track finds the view most matches agree on, and rejects scattered ones', (
 
 test('position lines are read only when complete and real', () => {
   const { parse } = require('../../src/position');
-  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4 });
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, menu: false });
+  assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 menu end\n').menu, true);
+  assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').menu, false);
   for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', '0.0 0.0 0.0 0.0 4 end', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
+});
+
+test('marker lists for the game are complete, limited, and clean up after themselves', () => {
+  const gamemap = require('../../src/gamemap');
+  const folder = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dwo-'));
+  const pictures = ['data:image/png;base64,AAAA'];
+  const revision = gamemap.send({ size: 28, pictures, points: [[0, 12.34, -5]] }, folder);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8'), `${revision} 28\n0 12.3 -5.0\nend\n`);
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'icons')), [`${revision}-0.png`]);
+  const many = Array.from({ length: gamemap.MOST + 1 }, () => [0, 1, 2]);
+  assert.strictEqual(gamemap.send({ size: 28, pictures, points: many }, folder), null);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8').split('\n').length, 3);
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'icons')), []);
+  assert.deepStrictEqual(gamemap.parseShown('12 3 ok end\n'), { revision: 12, count: 3, ok: true });
+  assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
 });

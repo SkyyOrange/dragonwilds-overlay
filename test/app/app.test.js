@@ -178,6 +178,78 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   assert.strictEqual(await page.locator('.player').count(), 0);
 });
 
+test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
+  await page.click('#open-settings');
+  await page.check('#mini-round');
+  await page.locator('#mini-opacity').fill('0.5');
+  const b = await page.locator('#mini-map').boundingBox();
+  assert.ok(Math.abs(b.width - b.height) < 1, `${b.width} by ${b.height}`);
+  assert.strictEqual(await page.locator('#mini-map').evaluate((e) => getComputedStyle(e).opacity), '0.5');
+  await shot('settings');
+  const set = async (name, keys) => {
+    await page.click(`[data-key=${name}]`);
+    await page.keyboard.press(keys);
+    await page.waitForFunction(() => /Saved|in use|Not changed/.test(document.getElementById('key-message').textContent));
+    return page.textContent('#key-message');
+  };
+  const isOn = (key) => app.evaluate(({ globalShortcut }, k) => globalShortcut.isRegistered(k), key);
+  assert.strictEqual(await set('miniKey', 'Control+Alt+KeyK'), 'Saved.');
+  assert.ok(await isOn('Ctrl+Alt+K'));
+  assert.match(await set('zoomInKey', 'Control+Alt+KeyK'), /in use/);
+  assert.strictEqual(await set('miniKey', 'Backspace'), 'Saved.');
+  assert.ok(!(await isOn('Ctrl+Alt+K')));
+  assert.strictEqual(await page.textContent('[data-key=miniKey]'), 'Off');
+  await page.click('#settings form button');
+  const press = (name) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[0].webContents.send('key', n), name);
+  const zoom = await page.evaluate(() => mini.map.getZoom());
+  await press('zoomInKey');
+  await page.waitForFunction((z) => mini.map.getZoom() === z + 0.5, zoom);
+  await press('miniKey');
+  await page.waitForSelector('#mini', { state: 'hidden' });
+  await press('miniKey');
+  await page.waitForSelector('#mini', { state: 'visible' });
+  await shot('round');
+  await page.waitForTimeout(500);
+  const saved = await page.evaluate(() => overlay.getSettings());
+  assert.deepStrictEqual([saved.miniKey, saved.mini.round, saved.mini.opacity], ['', true, 0.5]);
+});
+
+test('the overlay stops drawing markers once the game shows them, and only then', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  const read = () => fs.readFileSync(path.join(folder, 'icons.txt'), 'utf8').trim().split('\n');
+  const native = () => page.evaluate(() => document.body.classList.contains('native'));
+  await page.evaluate(() => { settings.follow = false; });
+  await page.click('#mode-game');
+  await page.waitForFunction(() => sent?.count > 0);
+  const lines = read();
+  const revision = lines[0].split(' ')[0];
+  assert.strictEqual(lines.at(-1), 'end');
+  assert.strictEqual(lines.length - 2, await page.evaluate(() => sent.count));
+  assert.ok(fs.readFileSync(path.join(folder, 'icons', `${revision}-0.png`)).subarray(1, 4).equals(Buffer.from('PNG')));
+  // The game's side: say where the player is, then that the icons are up.
+  let n = 1000;
+  let screen = 'play';
+  const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
+  await page.waitForFunction(() => playing);
+  assert.ok(await page.isVisible('#mini-map'));
+  screen = 'menu';
+  await page.waitForSelector('#mini', { state: 'hidden' });
+  screen = 'play';
+  await page.waitForSelector('#mini', { state: 'visible' });
+  assert.strictEqual(await native(), false);
+  fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} failed end\n`);
+  await page.waitForFunction(() => shown && !shown.ok);
+  assert.strictEqual(await native(), false);
+  fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} ok end\n`);
+  await page.waitForSelector('body.native', { state: 'attached' });
+  // The game closes, so its markers are gone and ours come back.
+  clearInterval(alive);
+  await page.waitForSelector('body:not(.native)', { state: 'attached', timeout: 6000 });
+  await page.click('#mode-own');
+  await page.waitForTimeout(600);
+  assert.strictEqual(read().length, 2);
+});
+
 test('markers follow the game map as it moves, zooms and closes', async () => {
   await app.evaluate(async ({ BrowserWindow, screen }, file) => {
     const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, focusable: false });

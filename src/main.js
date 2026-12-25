@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
 const position = require('./position');
+const gamemap = require('./gamemap');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -28,6 +29,7 @@ function start() {
   createWindow();
   createTray();
   position.watch((where) => win.webContents.send('position', where));
+  gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   const failed = registerKeys();
   if (failed.length) {
     dialog.showErrorBox('Shortcut already in use',
@@ -135,7 +137,10 @@ function setLocked(value) {
 function registerKeys() {
   globalShortcut.unregisterAll();
   const failed = [];
-  for (const [key, action] of [[settings.toggleKey, toggle], [settings.lockKey, () => setLocked(!locked)]]) {
+  for (const name of settingsFile.KEYS) {
+    const key = settings[name];
+    if (!key) continue;
+    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked) }[name] ?? (() => win.webContents.send('key', name));
     let ok = false;
     try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
     if (!ok) failed.push(key);
@@ -161,21 +166,27 @@ ipcMain.handle('screen:source', async () => {
 ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:set', (_e, change) => {
   // Shortcuts go through keys:set, which checks that they work.
-  const { toggleKey, lockKey } = settings;
-  settings = settingsFile.clean({ ...settings, ...change, toggleKey, lockKey });
+  const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
+  settings = settingsFile.clean({ ...settings, ...change, ...keys });
   settingsFile.save(settingsPath, settings);
 });
 ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
-ipcMain.handle('keys:set', (_e, change) => {
+ipcMain.handle('keys:set', (_e, name, key) => {
   const before = settings;
-  settings = settingsFile.clean({ ...settings, toggleKey: change.toggleKey, lockKey: change.lockKey });
-  const failed = settings.toggleKey === settings.lockKey ? [settings.toggleKey] : registerKeys();
-  if (failed.length) {
+  let ok = true;
+  if (settingsFile.KEYS.includes(name)) {
+    settings = settingsFile.clean({ ...settings, [name]: key });
+    // Only the changed shortcut matters here: another one may have been taken since the start.
+    const twice = key && settingsFile.KEYS.some((k) => k !== name && settings[k] === key);
+    ok = !twice && !registerKeys().includes(key);
+  }
+  if (!ok) {
     settings = before;
     registerKeys();
   } else settingsFile.save(settingsPath, settings);
-  return { ok: !failed.length, toggleKey: settings.toggleKey, lockKey: settings.lockKey };
+  return { ok, key: settings[name] };
 });
+ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.
 ipcMain.handle('mouse:through', (_e, value) => {
   if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
@@ -190,5 +201,9 @@ ipcMain.handle('wiki:open', (_e, page) => {
   hide();
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  // Take our markers off the game's map too.
+  if (win) try { gamemap.send({ size: 1, pictures: [], points: [] }); } catch { /* nothing more to do */ }
+});
 app.on('before-quit', () => { quitting = true; });
