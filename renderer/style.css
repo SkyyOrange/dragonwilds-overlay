@@ -130,6 +130,17 @@ kbd { font: inherit; color: var(--dim); margin-left: 4px; }
   background: var(--ground); border: 1px solid var(--gold); border-radius: 8px; padding: 12px 18px; font-size: 16px;
 }
 #hint.bad { border-color: var(--bad); }
+#ping {
+  position: absolute; z-index: 1001; bottom: 32px; left: calc(50% + 181px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 400px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ground); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 12px 10px 18px;
+}
+#ping-text { margin-right: 8px; }
+.locked #ping, .peek #ping { display: none; }
+.ping { pointer-events: none; }
+.ping::before, .ping::after { content: ''; position: absolute; inset: 0; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgb(12 16 13 / .7); }
+.ping::after { animation: ping 1.6s ease-out infinite; }
+@keyframes ping { from { transform: scale(1); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ping::after { animation: none; } }
 .aligning #panel, .aligning #bar, .locked #panel, .locked #bar, .locked #hint { display: none; }
 .aligning #map { cursor: crosshair; }
 
@@ -207,3 +218,4 @@ dialog form { text-align: right; margin-top: 16px; }
 .locked #pins-bar, .locked .unpin { visibility: hidden; }
 .locked #pin-list { border-radius: 6px; }
 .pins-in-menu.locked #pins, .tracking.locked #pins, .aligning #pins { display: none; }
+button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; padding: 0; }

@@ -28,6 +28,9 @@ const DEFAULTS = {
 
 const KEYS = Object.keys(DEFAULTS).filter((k) => k.endsWith('Key'));
 
+// Whether pressing this shortcut would also type or edit something in a text box.
+const types = (key) => !/^(Ctrl|Alt)\+|^(Shift\+)?F\d+$/.test(key);
+
 function load(file) {
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -80,4 +83,4 @@ function clean(s) {
   };
 }
 
-module.exports = { DEFAULTS, KEYS, load, save, clean };
+module.exports = { DEFAULTS, KEYS, types, load, save, clean };

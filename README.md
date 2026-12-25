@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.9.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.10.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Press **Alt+L** for the list and **Alt+M** to show or hide everything.
 
@@ -37,13 +37,13 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 **Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
 
-Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** shows that mob, node or merchant on the map. The **Found or bought** category lists the things that have no recipe.
+Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the map you were using. The **Found or bought** category lists the things that have no recipe.
 
-**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or choose **Unpin**. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
+**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
 
 ### Shortcuts
 
-Every shortcut can be changed under Settings: show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
+Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. A key used alone stops working in the game while you play. The shortcuts are show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
 
 ## Develop
 

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('overlay', {
   onVisible: (fn) => ipcRenderer.on('visible', (_e, value) => fn(value)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (change) => ipcRenderer.invoke('settings:set', change),
+  typing: (value) => ipcRenderer.invoke('keys:typing', value),
   pauseKeys: () => ipcRenderer.invoke('keys:pause'),
   setKey: (name, key) => ipcRenderer.invoke('keys:set', name, key),
   onKey: (fn) => ipcRenderer.on('key', (_e, name) => fn(name)),

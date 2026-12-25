@@ -26,8 +26,19 @@ const WORLD = L.latLngBounds([-OFFSET.y, -OFFSET.x], [UNITS - OFFSET.y, UNITS - 
 
 const map = L.map('map', {
   crs, minZoom: -1, maxZoom: 8, zoomSnap: 0, wheelPxPerZoomLevel: 100,
-  zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false,
+  zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false, trackResize: false,
 });
+
+// Measures a map again, keeping its centre. While hidden it has no size, and Leaflet would take that
+// as the truth: one piece of map in the corner and nothing else.
+function refit(m) {
+  const { clientWidth: w, clientHeight: h } = m.getContainer();
+  if (!w || !h) return;
+  const centre = m.getCenter();
+  m.invalidateSize({ animate: false, pan: false });
+  m.setView(centre, m.getZoom(), { animate: false });
+}
+
 const tiles = () => L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
   bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
 });
@@ -161,6 +172,7 @@ function saveEnabled() {
 let lastRadius;
 function resizeMarks() {
   const r = markRadius();
+  for (const m of ping?.marks ?? []) m.setRadius(r);
   if (r === lastRadius) return;
   lastRadius = r;
   for (const { layer } of active.values()) layer.eachLayer((m) => m.setRadius(r));
@@ -270,7 +282,7 @@ function showCount() {
 // ---- Overlay map or game map ---------------------------------------------
 let saveTimer;
 function rememberView() {
-  if (aligning || following) return;
+  if (aligning || following || ping) return;
   clearTimeout(saveTimer);
   const c = map.getCenter();
   settings.views[settings.mode] = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
@@ -284,9 +296,10 @@ function applyView() {
   else map.fitBounds(WORLD, { animate: false, paddingTopLeft: [362, 0] });
 }
 
-function setMode(mode) {
+function setMode(mode, keep = true) {
+  if (ping) endPing(false);
   settings.mode = mode;
-  overlay.setSettings({ mode });
+  if (keep) overlay.setSettings({ mode });
   document.body.classList.toggle('game', mode === 'game');
   $('mode-own').setAttribute('aria-checked', mode === 'own');
   $('mode-game').setAttribute('aria-checked', mode === 'game');
@@ -326,10 +339,12 @@ const showInMenu = () => {
   document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
   document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus);
 };
+let playerAt = null;
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
   playing = !!where;
+  playerAt = where;
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   $('mod-old').hidden = !where?.old;
@@ -351,6 +366,81 @@ function showPlayer(where) {
     a.getElement().firstChild.style.transform = `rotate(${where.yaw}deg)`;
   }
 }
+
+// ---- Showing where something is ---------------------------------------------
+// Moves our own map to the nearest one and pings every location, without changing what is ticked in the list.
+const NEARBY = 15000; // game units that count as the same place
+const MOST_PINGS = 60; // rings are drawn one by one, so only the closest get one
+let ping = null; // { entry, layers, back, seen }
+
+const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const nearest = (points, to) => points.reduce((best, p) => (apart(p, to) < apart(best, to) ? p : best));
+
+// Without the player's position, start where there are the most.
+function busiest(points) {
+  const cells = new Map();
+  for (const p of points) {
+    const key = `${Math.round(p[0] / NEARBY)},${Math.round(p[1] / NEARBY)}`;
+    cells.set(key, [...(cells.get(key) ?? []), p]);
+  }
+  return [...cells.values()].reduce((a, b) => (b.length > a.length ? b : a))[0];
+}
+
+function startPing(entry) {
+  const back = ping ? ping.back : settings.mode;
+  endPing(false);
+  if (settings.mode !== 'own') setMode('own', false);
+  refit(map);
+  const from = playerAt ? [playerAt.x, playerAt.y] : null;
+  const first = from ? nearest(entry.points, from) : busiest(entry.points);
+  const at = (p) => [p[1], p[0]];
+  const marks = active.has(entry.id) ? [] : entry.points.map((p) => {
+    const mark = new Mark(at(p), { renderer: canvas, radius: markRadius(), color: PALETTE[0], group: entry.group, icon: entry.icon });
+    return mark.bindTooltip(() => tooltip(entry, p), { sticky: true, direction: 'top', offset: [0, -8] });
+  });
+  const rings = [...entry.points].sort((a, b) => apart(a, first) - apart(b, first)).slice(0, MOST_PINGS)
+    .map((p) => L.marker(at(p), { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ping', iconSize: [30, 30] }) }));
+  ping = { entry, back, seen: [], layers: L.layerGroup([...marks, ...rings]).addTo(map), marks };
+  const count = entry.points.length;
+  $('ping-text').textContent = count === 1 ? entry.name
+    : `${entry.name}: ${count} on the map. ${from ? 'This is the nearest to you.' : 'This is where most of them are.'}`;
+  $('ping-keep').hidden = active.has(entry.id);
+  $('ping').hidden = false;
+  goTo(first);
+}
+
+function goTo(point) {
+  const near = ping.entry.points.filter((p) => apart(p, point) < NEARBY);
+  ping.seen.push(point);
+  map.fitBounds(L.latLngBounds(near.map((p) => [p[1], p[0]])), { maxZoom: 3, animate: false, paddingTopLeft: [382, 90], paddingBottomRight: [40, 100] });
+  $('ping-next').hidden = !unseen().length;
+}
+
+const unseen = () => ping.entry.points.filter((p) => ping.seen.every((s) => apart(p, s) >= NEARBY));
+
+// restore: go back to the map that was in use before.
+function endPing(restore = true) {
+  if (!ping) return;
+  const { layers, back } = ping;
+  ping = null;
+  layers.remove();
+  $('ping').hidden = true;
+  if (restore && back !== settings.mode) setMode(back);
+  else rememberView();
+}
+
+$('ping-next').addEventListener('click', () => {
+  $('ping-text').textContent = `${ping.entry.name}: ${ping.entry.points.length} on the map.`;
+  goTo(nearest(unseen(), ping.seen.at(-1)));
+});
+$('ping-keep').addEventListener('click', () => {
+  const { entry } = ping;
+  endPing();
+  enable(entry);
+  saveEnabled();
+  renderList();
+});
+$('ping-done').addEventListener('click', () => endPing());
 
 // ---- Letting the game draw the markers -----------------------------------------
 let sent = null; // what the mod was last asked to show: { revision, count }
@@ -542,24 +632,31 @@ const KEY_NAMES = {
 };
 
 function showKeys() {
-  $('toggle-key').textContent = settings.toggleKey;
-  $('lock-key').textContent = settings.lockKey;
-  for (const b of $('keys').querySelectorAll('button')) b.textContent = settings[b.dataset.key] || 'Off';
+  $('toggle-key').textContent = keyName(settings.toggleKey);
+  $('lock-key').textContent = keyName(settings.lockKey);
+  for (const b of $('keys').querySelectorAll('button')) b.textContent = keyName(settings[b.dataset.key]) || 'Off';
 }
 
 // Turns a key press into the shortcut names Electron understands.
 function shortcutFrom(e) {
-  let key = null;
-  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
-  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
-  else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
-  else if (['Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.code)) key = e.code;
+  const { code } = e;
+  let key = CODES[code] ?? null;
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit\d$/.test(code)) key = code.slice(5);
+  else if (/^Numpad\d$/.test(code)) key = `num${code.slice(6)}`;
+  else if (/^(F\d{1,2}|Insert|Delete|Home|End|PageUp|PageDown)$/.test(code)) key = code;
+  else if (/^Arrow/.test(code)) key = code.slice(5);
   if (!key) return null;
-  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
-  // A bare letter or number would stop that key working in the game.
-  if (key.length === 1 && !e.ctrlKey && !e.altKey) return null;
-  return [...mods, key].join('+');
+  return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
+
+const CODES = {
+  Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'",
+  Comma: ',', Period: '.', Slash: '/',
+  NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec',
+};
+const PAD = { add: '+', sub: '-', mult: '*', div: '/', dec: '.' };
+const keyName = (key) => key.replace(/num(\d|[a-z]+)$/, (_all, k) => `Numpad ${PAD[k] ?? k}`);
 
 function captureKey(button, name) {
   const message = $('key-message');
@@ -568,7 +665,7 @@ function captureKey(button, name) {
   button.textContent = 'Press keys';
   // Without these two there might be no way back to the overlay.
   const needed = name === 'toggleKey' || name === 'lockKey';
-  say(`Use Ctrl or Alt with a letter, or a function key. Esc cancels.${needed ? '' : ' Backspace turns it off.'}`);
+  say(`Press any key, alone or with Ctrl, Alt or Shift. Esc cancels.${needed ? '' : ' Backspace turns it off.'}`);
   const finish = async (value) => {
     removeEventListener('keydown', onKey, true);
     button.removeEventListener('blur', cancel);
@@ -576,8 +673,10 @@ function captureKey(button, name) {
     const res = await overlay.setKey(name, wanted);
     settings[name] = res.key;
     showKeys();
-    if (!res.ok) say(`${wanted} is already in use. Try another.`, true);
-    else say(value === null ? 'Not changed.' : 'Saved.');
+    if (!res.ok) say(`${keyName(wanted)} is already in use. Try another.`, true);
+    else if (value === null) say('Not changed.');
+    // The shortcut takes the key, so whatever it did in the game stops working.
+    else say(value && !/^(Ctrl|Alt)|^(Shift\+)?F\d/.test(value) ? `Saved. While you're in the game, ${keyName(value)} now only works for the overlay.` : 'Saved.');
   };
   const cancel = () => finish(null);
   const onKey = (e) => {
@@ -625,7 +724,7 @@ async function init() {
 
   let saveMini;
   mini = Minimap.create({
-    crs, tiles, Mark, badgeRadius,
+    crs, tiles, Mark, badgeRadius, refit,
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
   const showMini = (value) => {
@@ -647,13 +746,10 @@ async function init() {
     findOnMap(full) {
       const name = full.replace(/^(?!Chest|Buried)(.*?) \((?:node|Grim Reaper|Scorned Wilderness)\)$/, '$1');
       const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
-      return entry && (() => {
-        if (peeking) overlay.show();
+      return entry && (async () => {
+        if (peeking) await overlay.show();
         showRecipes(false);
-        enable(entry);
-        saveEnabled();
-        renderList();
-        if (settings.mode === 'own') map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { maxZoom: 4, animate: false, paddingTopLeft: [362, 80], paddingBottomRight: [40, 40] });
+        startPing(entry);
       });
     },
   });
@@ -708,6 +804,7 @@ async function init() {
 
   map.on('moveend', rememberView);
   map.on('zoomend', resizeMarks);
+  new ResizeObserver(() => refit(map)).observe($('map'));
 
   const setAlpha = (v) => document.documentElement.style.setProperty('--map-alpha', v);
   $('opacity').value = settings.opacity;
@@ -760,7 +857,7 @@ async function init() {
   let hiding;
   overlay.onVisible((value) => {
     clearTimeout(hiding);
-    hiding = setTimeout(() => { visible = value; updateFollow(); }, value ? 0 : 600);
+    hiding = setTimeout(() => { visible = value; if (!value) endPing(); updateFollow(); }, value ? 0 : 600);
   });
   $('align').addEventListener('click', startAlign);
   $('lock').addEventListener('click', () => overlay.lock());
@@ -775,15 +872,21 @@ async function init() {
     through = false; // the main process has just decided who gets the mouse
     holding = false;
     // The big map was hidden, so its size needs measuring again.
-    if (!value) map.invalidateSize({ animate: false, pan: false });
+    if (!value) refit(map);
+    else endPing();
     if (value) document.activeElement?.blur();
   });
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (aligning) endAlign();
     else if (recipes.shown) showRecipes(false);
+    else if (ping) endPing();
     else overlay.hide();
   });
+  // Shortcuts that are a single letter would otherwise get in the way of typing in our own search boxes.
+  const typing = (e, value) => { if (e.target.matches?.('input[type=search]')) overlay.typing(value); };
+  addEventListener('focusin', (e) => typing(e, true));
+  addEventListener('focusout', (e) => typing(e, false));
   document.body.dataset.ready = 'true';
 }
 init();

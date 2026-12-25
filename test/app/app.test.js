@@ -186,6 +186,24 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   await page.evaluate(() => overlay.lock());
   await page.waitForSelector('body.locked');
   assert.ok(!(await page.isVisible('#mini')));
+  // Measured while hidden, it once came back as one piece of map in the corner.
+  const resize = (by) => app.evaluate(({ BrowserWindow }, d) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    const r = w.getBounds();
+    w.setResizable(true);
+    w.setBounds({ ...r, width: r.width + d });
+  }, by);
+  await resize(-60);
+  await page.waitForTimeout(300);
+  for (const px of [70000, 70100, 70200]) { put(px, 95000, 0); await page.waitForTimeout(250); }
+  assert.ok(await page.isVisible('#mini'));
+  const [middle, arrow] = await page.evaluate(() => ['#mini-map', '#mini-map .player'].map((s) => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  }));
+  assert.ok(Math.hypot(middle[0] - arrow[0], middle[1] - arrow[1]) < 4, `player at ${arrow}, middle at ${middle}`);
+  await resize(60);
+  await page.waitForTimeout(3300);
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
   assert.ok(await page.isVisible('#mini'));
@@ -212,6 +230,20 @@ test('minimap can be round and see-through, and shortcuts can be changed or swit
   assert.strictEqual(await set('miniKey', 'Backspace'), 'Saved.');
   assert.ok(!(await isOn('Ctrl+Alt+K')));
   assert.strictEqual(await page.textContent('[data-key=miniKey]'), 'Off');
+  // Any key will do, but not while it would get in the way of typing.
+  assert.match(await set('miniKey', 'KeyJ'), /Saved.*J now only works for the overlay/);
+  assert.ok(await isOn('J'));
+  await page.click('#settings form button');
+  await page.click('#search');
+  await page.waitForTimeout(150);
+  assert.ok(!(await isOn('J')));
+  await page.evaluate(() => document.activeElement.blur());
+  await page.waitForTimeout(150);
+  assert.ok(await isOn('J'));
+  await page.click('#open-settings');
+  assert.match(await set('miniKey', 'Numpad5'), /Numpad 5/);
+  assert.ok(await isOn('num5'));
+  assert.strictEqual(await set('miniKey', 'Backspace'), 'Saved.');
   await page.click('#settings form button');
   const press = (name) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[0].webContents.send('key', n), name);
   const zoom = await page.evaluate(() => mini.map.getZoom());
@@ -296,7 +328,19 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await shot('sources');
   await page.click('[aria-label="Show Green Dragon on map"]');
   assert.ok(!(await page.isVisible('#recipes')));
+  const near = () => page.evaluate(() => {
+    const spot = ping.seen.at(-1);
+    const { x, y } = map.latLngToContainerPoint([spot[1], spot[0]]);
+    return x > 350 && x < innerWidth && y > 60 && y < innerHeight && document.querySelectorAll('.ping').length > 0;
+  });
+  assert.ok(await near(), 'the map is at one of them, and it is pinged');
+  assert.ok(!(await page.evaluate(() => active.has('type:Green Dragon'))), 'the list is left alone');
+  if (shots) await page.waitForTimeout(2000); // for the map's pictures
+  await shot('ping');
+  if (await page.isVisible('#ping-next')) { await page.click('#ping-next'); assert.ok(await near()); }
+  await page.click('#ping-keep');
   assert.ok(await page.evaluate(() => active.has('type:Green Dragon')));
+  assert.strictEqual(await page.locator('.ping').count(), 0);
   await page.evaluate(() => { disable('type:Green Dragon'); saveEnabled(); renderList(); });
   await page.click('#recipes-toggle');
   await page.fill('#recipe-search', 'flax');
@@ -312,6 +356,21 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await page.waitForSelector('body.peek');
   assert.ok(await page.isVisible('#recipes'));
   for (const id of ['#panel', '#bar', '#map']) assert.ok(!(await page.isVisible(id)), id);
+  // From there, Map opens our own map at the place, and Done goes back to the game's.
+  await page.evaluate(() => setMode('game'));
+  await page.fill('#recipe-search', 'ascension shard (power level 5)');
+  await page.locator('#recipe-grid .card').first().click();
+  await page.click('[aria-label="Show Zogre on map"]');
+  await page.waitForSelector('#ping');
+  assert.ok(await page.isVisible('#map'));
+  assert.ok(await near());
+  assert.strictEqual((await page.evaluate(() => overlay.getSettings())).mode, 'game');
+  await page.click('#ping-done');
+  assert.ok(await page.evaluate(() => settings.mode === 'game' && !document.querySelector('.ping')));
+  await page.evaluate(() => { setMode('own'); overlay.lock(); });
+  await page.waitForSelector('body.locked');
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.waitForSelector('body.peek');
   await page.keyboard.press('Escape');
   await page.waitForSelector('body.locked:not(.peek)');
   assert.ok(!(await page.isVisible('#recipes')));

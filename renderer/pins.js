@@ -36,7 +36,7 @@
       const w = ways.get(id);
       const name = el('button', { className: 'pin-name' }, host.picture(w.picture, 28), el('b', { textContent: w.picture }));
       name.addEventListener('click', () => host.open(w));
-      const off = el('button', { className: 'quiet unpin', textContent: 'Unpin' });
+      const off = el('button', { className: 'quiet unpin', textContent: '×', title: 'Unpin' });
       off.setAttribute('aria-label', `Unpin ${w.picture}`);
       off.addEventListener('click', () => toggle(id));
       const facts = [w.at === 'Build Menu' ? 'Build menu' : w.at, w.qty > 1 && `makes ${w.qty}`].filter(Boolean).join(', ');

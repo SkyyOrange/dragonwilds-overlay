@@ -41,6 +41,11 @@ test('settings round-trip, and damaged or odd files fall back safely', () => {
   assert.deepStrictEqual(settings.load(file), settings.DEFAULTS);
 });
 
+test('only shortcuts that type something stop for a text box', () => {
+  assert.deepStrictEqual(['J', 'Shift+J', 'num5', '`', 'Home', 'Alt+J', 'Ctrl+Shift+J', 'F8', 'Shift+F8'].map(settings.types),
+    [true, true, true, true, true, false, false, false, false]);
+});
+
 test('wiki parsing', async () => {
   const w = await import('../../scripts/wiki-parse.mjs');
   const { points, skipped } = w.parseMarkers('[{"x":1.4,"y":2},{"x":5,"y":6,"name":"A [[B|C]]"},{"x":-478566,"y":0},{"name":"no position"}]');

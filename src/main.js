@@ -16,6 +16,7 @@ let settingsPath;
 let locked = false;
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
+let typing = false; // in one of our own search boxes
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or 'hidden', to go back to
 let forced = false; // opened from its icon outside the game
@@ -166,7 +167,14 @@ function moveToMouseScreen() {
   win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
 }
 
+function doneTyping() {
+  if (!typing) return;
+  typing = false;
+  if (!away) registerKeys();
+}
+
 function hide() {
+  doneTyping();
   setLocked(false);
   win.hide();
   if (forced) waitForGame();
@@ -190,6 +198,7 @@ function setLocked(value) {
   if (!win) return;
   if (value && (forced || away)) { waitForGame(); return; }
   locked = value;
+  if (value) doneTyping();
   if (peek) { peek = null; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
@@ -231,7 +240,7 @@ function registerKeys() {
   const failed = [];
   for (const name of settingsFile.KEYS) {
     const key = settings[name];
-    if (!key) continue;
+    if (!key || (typing && settingsFile.types(key))) continue;
     const action = { toggleKey: toggle, lockKey: () => setLocked(!locked), recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
     let ok = false;
     try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
@@ -263,6 +272,13 @@ ipcMain.handle('settings:set', (_e, change) => {
   settingsFile.save(settingsPath, settings);
   // Don't vanish while the setting itself is being changed.
   if (change.onlyInGame) forced = win.isVisible();
+});
+ipcMain.handle('keys:typing', (_e, value) => {
+  if (!value) doneTyping();
+  else if (!typing && !away && !locked) {
+    typing = true;
+    registerKeys();
+  }
 });
 ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
 ipcMain.handle('keys:set', (_e, name, key) => {
