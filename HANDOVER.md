@@ -56,6 +56,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Following takes about 20 to 35 ms a frame in tests. Finding the map from scratch takes about 250 ms and is tried every 1.2 seconds while the map is closed.
 
 - Drawing markers ahead along the drag (`drawMotion` in `renderer/app.js`) cut the typical lag in the app test from 137 ms to about 60 ms on the assistant's slow test machine. The app test prints this figure.
+- GitHub's Windows computers are too slow and uneven to judge lag: 0.4.0 measured 141 ms on one run and 471 to 495 ms on another. Run side by side on one of them, 0.5.0 was no slower (mostly 424 to 502 ms, with one worse run), whether the list or minimap was open or not. So the 150 ms limit is only checked outside CI, where 1000 ms applies. Compare versions on the same computer before blaming a change.
 
 ## Owner's decisions
 
