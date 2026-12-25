@@ -26,10 +26,22 @@ const DEFAULTS = {
   views: {},
 };
 
+const NAMES = {
+  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
+  pinsKey: 'Pinned recipes on or off',
+};
+
 const KEYS = Object.keys(DEFAULTS).filter((k) => k.endsWith('Key'));
 
 // Whether pressing this shortcut would also type or edit something in a text box.
 const types = (key) => !/^(Ctrl|Alt)\+|^(Shift\+)?F\d+$/.test(key);
+
+// Other shortcuts to try, in order, when another program already has this one.
+function spares(key) {
+  const last = key.split('+').at(-1);
+  return ['Ctrl+Alt+', 'Alt+Shift+', 'Ctrl+Shift+'].map((mods) => mods + last).filter((k) => k !== key);
+}
 
 function load(file) {
   try {
@@ -83,4 +95,4 @@ function clean(s) {
   };
 }
 
-module.exports = { DEFAULTS, KEYS, types, load, save, clean };
+module.exports = { DEFAULTS, KEYS, NAMES, types, spares, load, save, clean };

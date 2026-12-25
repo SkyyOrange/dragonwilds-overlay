@@ -1,4 +1,4 @@
-const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
@@ -16,6 +16,8 @@ let settingsPath;
 let locked = false;
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
+let notice = ''; // about shortcuts that had to change, shown when the overlay opens
+let pingFrom = null; // what the recipe window was open over when Map was pressed in it
 let typing = false; // in one of our own search boxes
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or 'hidden', to go back to
@@ -37,11 +39,7 @@ function start() {
   createTray();
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
-  const failed = registerKeys();
-  if (failed.length) {
-    dialog.showErrorBox('Shortcut already in use',
-      `Another program is using ${failed.join(' and ')}. Open the overlay from its icon near the clock and choose a different shortcut under Settings.`);
-  }
+  replaceTakenKeys();
   if (away) globalShortcut.unregisterAll();
 }
 
@@ -87,7 +85,7 @@ function createWindow() {
     if (away) {
       tray.displayBalloon?.({
         title: 'Dragonwilds Overlay is ready', iconType: 'none',
-        content: `It appears when you're in your world. Press ${settings.lockKey} there for the list, or click this icon to open it now.`,
+        content: `${notice && `${notice} `}It appears when you're in your world. Press ${settings.lockKey} there for the list, or click this icon to open it now.`,
       });
     } else show();
     watchGame();
@@ -249,13 +247,32 @@ function registerKeys() {
   return failed;
 }
 
+// Another program may already have one of our shortcuts, so move to a free one and say so.
+function replaceTakenKeys() {
+  const changes = [];
+  for (const old of registerKeys()) {
+    const name = settingsFile.KEYS.find((k) => settings[k] === old);
+    const free = settingsFile.spares(old).find((key) => {
+      if (settingsFile.KEYS.some((k) => settings[k] === key)) return false;
+      try { return globalShortcut.register(key, () => {}); } catch { return false; }
+    });
+    if (free) settings = { ...settings, [name]: free };
+    changes.push(free ? `Another program uses ${old}, so ${settingsFile.NAMES[name]} is now ${free}.`
+      : `Another program uses ${old}, so ${settingsFile.NAMES[name]} has no working shortcut.`);
+  }
+  if (!changes.length) return;
+  notice = `${changes.join(' ')} You can change it under Settings.`;
+  settingsFile.save(settingsPath, settings);
+  registerKeys();
+}
+
 function quit() {
   quitting = true;
   app.quit();
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible() }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
@@ -302,7 +319,13 @@ ipcMain.handle('mouse:through', (_e, value) => {
   if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
 });
 ipcMain.handle('peek:end', () => endPeek());
-ipcMain.handle('overlay:show', () => show());
+ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });
+// Done looking at the map: back to just the recipe window, over whatever was there before.
+ipcMain.handle('peek:again', () => {
+  if (!pingFrom || locked || !win.isVisible()) return;
+  peek = pingFrom;
+  win.webContents.send('peek', true);
+});
 ipcMain.handle('overlay:hide', () => hide());
 ipcMain.handle('overlay:lock', () => setLocked(true));
 ipcMain.handle('overlay:quit', () => quit());

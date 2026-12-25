@@ -128,6 +128,15 @@ test('playing leaves only the minimap, which can be moved, resized and remembers
     await page.mouse.move(from[0] + dx, from[1] + dy, { steps: 4 });
     await page.mouse.up();
   };
+  // With the overlay open, only Settings shows it, even if it's switched off.
+  assert.ok(!(await page.isVisible('#mini')));
+  await page.click('#mini-toggle');
+  await page.click('#open-settings');
+  assert.ok(await page.isVisible('#mini-map'));
+  await page.keyboard.press('Escape');
+  assert.ok(!(await page.isVisible('#mini')) && !(await page.isVisible('#settings')));
+  await page.click('#mini-toggle');
+  await page.click('#open-settings');
   const start = await box();
   await pull('#mini-bar', -120, 60);
   await pull('#mini-size', 50, 40);
@@ -137,6 +146,7 @@ test('playing leaves only the minimap, which can be moved, resized and remembers
   const [iw, ih] = await page.evaluate(() => [innerWidth, innerHeight]);
   assert.ok(x + w <= iw && y + h <= ih, 'stays on screen');
   await pull('#mini-bar', -200, -200);
+  await shot('arrange');
   await page.evaluate(() => overlay.lock());
   await page.waitForSelector('body.locked');
   assert.ok(!(await page.isVisible('#map')));
@@ -145,6 +155,7 @@ test('playing leaves only the minimap, which can be moved, resized and remembers
   assert.strictEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused()), false);
   await page.waitForTimeout(600);
   assert.deepStrictEqual([Math.round((await page.evaluate(() => overlay.getSettings())).mini.w)], [start[2] + 50]);
+  assert.ok(!(await page.isVisible('#settings')));
   // What a second launch does: bring the full overlay back.
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
@@ -160,6 +171,7 @@ test('minimap follows the player from the mod file, and copes when it stops', as
     put(px, py, yaw);
     await page.waitForTimeout(250);
   }
+  await page.click('#open-settings');
   const [cx, cy] = await centre();
   assert.ok(Math.hypot(cx - 62000, cy - 91500) < 300, `${cx},${cy}`);
   assert.strictEqual(await page.locator('#mini .player svg').evaluate((e) => e.style.transform), 'rotate(45deg)');
@@ -179,6 +191,7 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   assert.ok(Math.hypot((await centre())[0] - 62500, (await centre())[1] - 91500) > 500);
   await page.click('#mini-follow');
   assert.ok(Math.abs((await centre())[0] - 62500) < 300);
+  await page.click('#settings form button');
   await page.waitForTimeout(3300);
   assert.strictEqual(await page.locator('.player').count(), 0);
   assert.ok(!(await page.isVisible('#mod-old')));
@@ -206,7 +219,7 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   await page.waitForTimeout(3300);
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
-  assert.ok(await page.isVisible('#mini'));
+  assert.ok(!(await page.isVisible('#mini')));
 });
 
 test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
@@ -249,11 +262,15 @@ test('minimap can be round and see-through, and shortcuts can be changed or swit
   const zoom = await page.evaluate(() => mini.map.getZoom());
   await press('zoomInKey');
   await page.waitForFunction((z) => mini.map.getZoom() === z + 0.5, zoom);
+  await page.evaluate(() => { inMenu = false; showInMenu(); overlay.lock(); });
+  await page.waitForSelector('body.locked');
   await press('miniKey');
   await page.waitForSelector('#mini', { state: 'hidden' });
   await press('miniKey');
   await page.waitForSelector('#mini', { state: 'visible' });
   await shot('round');
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
   await page.waitForTimeout(500);
   const saved = await page.evaluate(() => overlay.getSettings());
   assert.deepStrictEqual([saved.miniKey, saved.mini.round, saved.mini.opacity], ['', true, 0.5]);
@@ -266,8 +283,8 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   await page.evaluate(() => { settings.follow = false; });
   await page.click('#mode-game');
   await page.waitForFunction(() => sent?.count > 0);
-  const lines = read();
-  const revision = lines[0].split(' ')[0];
+  let lines = read();
+  let revision = lines[0].split(' ')[0];
   assert.strictEqual(lines.at(-1), 'end');
   assert.strictEqual(lines.length - 2, await page.evaluate(() => sent.count));
   assert.ok(fs.readFileSync(path.join(folder, 'icons', `${revision}-0.png`)).subarray(1, 4).equals(Buffer.from('PNG')));
@@ -277,13 +294,20 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
   await page.waitForFunction(() => playing);
   // Only the minimap shows the player: over the game, an arrow on the big map would float in mid-air.
-  assert.ok(await page.isVisible('#mini .player'));
   assert.ok(!(await page.isVisible('#map .player')));
-  assert.ok(await page.isVisible('#mini-map'));
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(await page.isVisible('#mini .player'));
   screen = 'menu';
   await page.waitForSelector('#mini', { state: 'hidden' });
   screen = 'play';
   await page.waitForSelector('#mini', { state: 'visible' });
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  // Coming back can send the list again.
+  await page.waitForTimeout(1200);
+  lines = read();
+  revision = lines[0].split(' ')[0];
   assert.strictEqual(await native(), false);
   fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} failed end\n`);
   await page.waitForFunction(() => shown && !shown.ok);
@@ -296,6 +320,23 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   await page.click('#mode-own');
   await page.waitForTimeout(600);
   assert.strictEqual(read().length, 2);
+});
+
+test('shortcuts another program has are swapped for free ones, without an error', async () => {
+  // A second copy with its own profile, while the first holds the shortcuts.
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false}');
+  const exe = process.env.APP_EXE;
+  const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
+  try {
+    const w = await second.firstWindow();
+    await w.waitForSelector('body[data-ready]');
+    assert.match(await w.textContent('#key-notice'), /Another program uses Alt\+R, so Recipes is now Ctrl\+Alt\+R\./);
+    assert.strictEqual((await w.evaluate(() => overlay.getSettings())).recipesKey, 'Ctrl+Alt+R');
+    assert.ok(await second.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+R')));
+    await w.click('#key-notice button');
+    assert.ok(!(await w.isVisible('#key-notice')));
+  } finally { await second.close(); }
 });
 
 test('recipes can be searched, followed to their ingredients, and opened alone over the game', async () => {
@@ -338,6 +379,10 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   if (shots) await page.waitForTimeout(2000); // for the map's pictures
   await shot('ping');
   if (await page.isVisible('#ping-next')) { await page.click('#ping-next'); assert.ok(await near()); }
+  await page.click('#ping-done');
+  assert.match(await page.textContent('#recipe-detail h3'), /Ascension Shard/);
+  assert.ok(await page.isVisible('#recipe-detail'));
+  await page.click('[aria-label="Show Green Dragon on map"]');
   await page.click('#ping-keep');
   assert.ok(await page.evaluate(() => active.has('type:Green Dragon')));
   assert.strictEqual(await page.locator('.ping').count(), 0);
@@ -366,10 +411,12 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   assert.ok(await near());
   assert.strictEqual((await page.evaluate(() => overlay.getSettings())).mode, 'game');
   await page.click('#ping-done');
+  // Back to where Map was pressed: only the recipe window, still at the same thing.
+  await page.waitForSelector('body.peek');
+  assert.match(await page.textContent('#recipe-detail h3'), /Ascension Shard/);
+  assert.ok(await page.isVisible('#recipe-detail'));
   assert.ok(await page.evaluate(() => settings.mode === 'game' && !document.querySelector('.ping')));
-  await page.evaluate(() => { setMode('own'); overlay.lock(); });
-  await page.waitForSelector('body.locked');
-  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.evaluate(() => setMode('own'));
   await page.waitForSelector('body.peek');
   await page.keyboard.press('Escape');
   await page.waitForSelector('body.locked:not(.peek)');
@@ -518,9 +565,12 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
   await page.waitForSelector('body.searching:not(.tracking)', { state: 'attached', timeout: 5000 });
   await page.waitForTimeout(1500);
-  const small = await page.locator('#mini-map').boundingBox();
   assert.strictEqual(await ignoring(free[0] + 5, free[1]), true);
+  // The minimap can be arranged from Settings here too.
+  await page.click('#open-settings');
+  const small = await page.locator('#mini-map').boundingBox();
   assert.strictEqual(await ignoring(small.x + 30, small.y + 30), false);
+  await page.click('#settings form button');
   assert.strictEqual(await ignoring(...free), true);
   // Only Windows can keep our own list out of the picture of the screen, so elsewhere hide it.
   const windows = process.platform === 'win32';

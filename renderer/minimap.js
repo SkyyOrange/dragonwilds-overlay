@@ -117,10 +117,17 @@
       centreOnPlayer();
     }
 
+    let previewing = false; // shown to be arranged, even if it's switched off
+
     function setOn(value) {
       place.on = value;
-      box.hidden = !value;
-      if (value) layout();
+      box.hidden = !value && !previewing;
+      if (!box.hidden) layout();
+    }
+
+    function preview(value) {
+      previewing = value;
+      setOn(place.on);
     }
 
     if (place.x == null) Object.assign(place, { x: innerWidth - place.w - 16, y: 80 });
@@ -130,8 +137,8 @@
     showFollow();
     // It may have been hidden while it was laid out, and then could only be measured now.
     new ResizeObserver(() => host.refit(map)).observe(map.getContainer());
-    addEventListener('resize', () => { if (place.on) layout(); });
-    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, place };
+    addEventListener('resize', () => { if (!box.hidden) layout(); });
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, place };
   }
 
   window.Minimap = { create };

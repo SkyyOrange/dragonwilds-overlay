@@ -147,7 +147,16 @@ kbd { font: inherit; color: var(--dim); margin-left: 4px; }
 dialog { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: 400px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h3 { font-size: 14px; margin: 16px 0 4px; color: var(--gold); }
-#settings { max-height: calc(100vh - 40px); overflow-y: auto; }
+#settings { position: absolute; z-index: 1100; margin: 0; inset: 16px auto auto 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+#settings { scrollbar-color: var(--line) transparent; padding-bottom: 0; }
+#settings form { position: sticky; bottom: 0; margin: 12px 0 0; padding: 10px 0 14px; background: var(--ground); }
+#settings.right { inset: 16px 16px auto auto; }
+#settings p { color: var(--dim); }
+#key-notice button { margin-left: 4px; padding: 2px 10px; }
+/* The minimap is for playing. With the full overlay open, only Settings brings it up, to arrange it. */
+body:not(.locked):not(.peek):not(.arranging) #mini { display: none; }
+.arranging #mini { display: flex !important; visibility: visible !important; z-index: 1110; }
+.arranging #mini .leaflet-overlay-pane { visibility: visible !important; }
 #native-state { color: var(--dim); }
 /* The game is drawing the markers. Ours stay, unseen, so that hovering still names them. */
 .game.native #map .leaflet-overlay-pane { opacity: 0; }
@@ -194,7 +203,7 @@ dialog form { text-align: right; margin-top: 16px; }
 .mat { display: flex; align-items: center; gap: 8px; }
 .mat b { color: var(--gold); }
 
-#mod-old { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }
+#mod-old, #key-notice { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }
 #recipe-detail p.where { color: var(--ink); max-width: 75ch; margin-top: 14px; }
 .way-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .source { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px 56px; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); min-height: 44px; }

@@ -9,7 +9,7 @@
   }
 
   // place: { on, x, y, hideInMenus, items } from the settings, where items are ids of ways to make something.
-  // host: { picture(name, size), open(way), save() }.
+  // host: { picture(name, size), open(way), mini(), save() }.
   function create(ways, place, host) {
     const box = $('pins');
     const listeners = [];
@@ -23,13 +23,12 @@
 
     // Below the minimap if there's room, or else beside it.
     function firstPlace() {
-      const mini = $('mini').getBoundingClientRect();
+      const { on, x, y, w, h } = host.mini();
       const right = innerWidth - box.offsetWidth - 16;
-      if (!mini.width) return { x: right, y: 80 };
-      const x = Math.min(mini.left, right);
-      if (mini.bottom + 8 + box.offsetHeight < innerHeight) return { x, y: mini.bottom + 8 };
-      const left = mini.left - box.offsetWidth - 8;
-      return { x: left > 0 ? left : mini.right + 8, y: mini.top };
+      if (!on) return { x: right, y: 80 };
+      if (y + h + 8 + box.offsetHeight < innerHeight) return { x: Math.min(x, right), y: y + h + 8 };
+      const left = x - box.offsetWidth - 8;
+      return { x: left > 0 ? left : x + w + 8, y };
     }
 
     function card(id) {

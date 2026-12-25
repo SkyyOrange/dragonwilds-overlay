@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('overlay', {
   setGameIcons: (icons) => ipcRenderer.invoke('game-icons:set', icons),
   onGameIcons: (fn) => ipcRenderer.on('game-icons', (_e, shown) => fn(shown)),
   show: () => ipcRenderer.invoke('overlay:show'),
+  peekAgain: () => ipcRenderer.invoke('peek:again'),
   endPeek: () => ipcRenderer.invoke('peek:end'),
   onPeek: (fn) => ipcRenderer.on('peek', (_e, value) => fn(value)),
   hide: () => ipcRenderer.invoke('overlay:hide'),

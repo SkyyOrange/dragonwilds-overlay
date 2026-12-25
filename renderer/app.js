@@ -371,6 +371,7 @@ function showPlayer(where) {
 // Moves our own map to the nearest one and pings every location, without changing what is ticked in the list.
 const NEARBY = 15000; // game units that count as the same place
 const MOST_PINGS = 60; // rings are drawn one by one, so only the closest get one
+let backToRecipe = null; // reopens the recipe window where it was
 let ping = null; // { entry, layers, back, seen }
 
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -440,7 +441,8 @@ $('ping-keep').addEventListener('click', () => {
   saveEnabled();
   renderList();
 });
-$('ping-done').addEventListener('click', () => endPing());
+const donePinging = () => { endPing(); backToRecipe(); };
+$('ping-done').addEventListener('click', donePinging);
 
 // ---- Letting the game draw the markers -----------------------------------------
 let sent = null; // what the mod was last asked to show: { revision, count }
@@ -625,11 +627,7 @@ function endAlign() {
 }
 
 // ---- Settings ------------------------------------------------------------
-const KEY_NAMES = {
-  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
-  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
-  pinsKey: 'Pinned recipes on or off',
-};
+let keyNames; // setting -> what the shortcut does
 
 function showKeys() {
   $('toggle-key').textContent = keyName(settings.toggleKey);
@@ -693,11 +691,29 @@ function captureKey(button, name) {
   button.addEventListener('blur', cancel);
 }
 
+// The minimap only shows while playing, and here, where it can be moved and resized.
+// Not a modal dialog, because then the minimap couldn't be used.
+function openSettings() {
+  document.body.classList.add('arranging');
+  mini.preview(true);
+  const box = $('mini').getBoundingClientRect();
+  $('settings').classList.toggle('right', box.x + box.width / 2 < innerWidth / 2);
+  $('settings').show();
+}
+
+function closeSettings() {
+  if (!$('settings').open) return;
+  $('settings').close();
+  document.body.classList.remove('arranging');
+  mini.preview(false);
+}
+
 // ---- Start ---------------------------------------------------------------
 async function init() {
   const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
   settings = saved;
   visible = data.visible;
+  keyNames = data.keyNames;
   icons = data.icons;
   sheet.src = '../data/icons.png';
   await sheet.decode();
@@ -734,7 +750,6 @@ async function init() {
   };
   $('mini-toggle').setAttribute('aria-pressed', settings.mini.on);
   $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
-  $('mini-close').addEventListener('click', () => showMini(false));
   overlay.onPosition(showPlayer);
   hasMod = data.hasMod;
   showPlayer(null);
@@ -747,15 +762,18 @@ async function init() {
       const name = full.replace(/^(?!Chest|Buried)(.*?) \((?:node|Grim Reaper|Scorned Wilderness)\)$/, '$1');
       const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
       return entry && (async () => {
-        if (peeking) await overlay.show();
+        const alone = peeking;
+        if (alone) await overlay.show();
         showRecipes(false);
         startPing(entry);
+        backToRecipe = () => { if (alone) overlay.peekAgain(); else showRecipes(true); };
       });
     },
   });
   const pins = Pins.create(recipes.ways, settings.pins, {
     picture: recipes.picture,
     open: (way) => { showRecipes(true); recipes.open(way); },
+    mini: () => settings.mini, // where it will be while playing
     save: () => overlay.setSettings({ pins: settings.pins }),
   });
   recipes.usePins(pins);
@@ -785,7 +803,7 @@ async function init() {
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const id of settings.enabled) if (byId.has(id)) enable(byId.get(id));
   renderList();
-  for (const [name, text] of Object.entries(KEY_NAMES)) {
+  for (const [name, text] of Object.entries(keyNames)) {
     const b = el('button', { className: 'key' });
     b.dataset.key = name;
     b.addEventListener('click', () => captureKey(b, name));
@@ -823,7 +841,7 @@ async function init() {
   const styleMini = () => {
     settings.mini.opacity = Number($('mini-opacity').value);
     settings.mini.round = $('mini-round').checked;
-    if (settings.mini.on) mini.layout();
+    mini.layout();
   };
   $('mini-opacity').addEventListener('input', styleMini);
   $('mini-round').addEventListener('change', styleMini);
@@ -857,13 +875,17 @@ async function init() {
   let hiding;
   overlay.onVisible((value) => {
     clearTimeout(hiding);
-    hiding = setTimeout(() => { visible = value; if (!value) endPing(); updateFollow(); }, value ? 0 : 600);
+    hiding = setTimeout(() => { visible = value; if (!value) { endPing(); closeSettings(); } updateFollow(); }, value ? 0 : 600);
   });
   $('align').addEventListener('click', startAlign);
   $('lock').addEventListener('click', () => overlay.lock());
   $('hide').addEventListener('click', () => overlay.hide());
   $('quit').addEventListener('click', () => overlay.quit());
-  $('open-settings').addEventListener('click', () => $('settings').showModal());
+  $('open-settings').addEventListener('click', () => openSettings());
+  for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
+  $('key-notice').hidden = !data.notice;
+  $('key-notice').firstElementChild.textContent = data.notice;
+  $('key-notice').lastElementChild.addEventListener('click', () => { $('key-notice').hidden = true; });
   $('open-credits').addEventListener('click', () => $('credits').showModal());
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
   overlay.onLocked((value) => {
@@ -873,14 +895,16 @@ async function init() {
     holding = false;
     // The big map was hidden, so its size needs measuring again.
     if (!value) refit(map);
-    else endPing();
+    else { endPing(); closeSettings(); }
     if (value) document.activeElement?.blur();
   });
   addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    if (e.key !== 'Escape') return;
+    if ($('settings').open) { closeSettings(); return; }
+    if (document.querySelector('dialog[open]')) return;
     if (aligning) endAlign();
     else if (recipes.shown) showRecipes(false);
-    else if (ping) endPing();
+    else if (ping) donePinging();
     else overlay.hide();
   });
   // Shortcuts that are a single letter would otherwise get in the way of typing in our own search boxes.

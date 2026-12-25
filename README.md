@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.10.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.10.1.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Press **Alt+L** for the list and **Alt+M** to show or hide everything.
 
@@ -27,7 +27,7 @@ Windows leaves the overlay out of screenshots and recordings, because the overla
 
 ### Minimap
 
-The minimap shows the same markers as the big map. Drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. Do this before pressing Alt+L, because then the mouse belongs to the game. **Minimap** in the top bar turns it on or off. It hides itself while the game's own map is found on screen.
+The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L): the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the full overlay open it only shows there. **Minimap** in the top bar turns it on or off for playing. It hides itself while the game's own map is found on screen.
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
@@ -37,13 +37,13 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 **Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
 
-Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the map you were using. The **Found or bought** category lists the things that have no recipe.
+Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the recipe. The **Found or bought** category lists the things that have no recipe.
 
 **Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
 
 ### Shortcuts
 
-Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. A key used alone stops working in the game while you play. The shortcuts are show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
+Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. If another program already uses one when the overlay starts, it switches to a free one and tells you. AMD's and NVIDIA's own overlays both use Alt+R, for example. A key used alone stops working in the game while you play. The shortcuts are show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
 
 ## Develop
 

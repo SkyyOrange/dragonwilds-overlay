@@ -8,19 +8,19 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.10.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.10.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
-- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised.
+- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
 - **Pinned recipes** (0.9.0): **Pin to screen** on a recipe keeps its ingredients on screen while playing. Several can be pinned, the box can be dragged, and Alt+P shows or hides it. It hides in menus and build mode like the minimap, with its own setting.
 - Minimap can be round, see-through, and hidden in menus.
-- **Map** in the recipe window (0.10.0) switches to our own map, moves to the nearest location (or the busiest spot without the mod), and pings the closest 60 (`startPing` in `renderer/app.js`). Nothing is ticked unless **Keep on map** is pressed, and **Done** restores the previous view.
+- **Map** in the recipe window (0.10.0) switches to our own map, moves to the nearest location (or the busiest spot without the mod), and pings the closest 60 (`startPing` in `renderer/app.js`). Nothing is ticked unless **Keep on map** is pressed, and **Done** restores the previous view and reopens the recipe window where it was.
 - Nine changeable shortcuts (the `...Key` settings), using any key alone or with Ctrl, Alt or Shift. Those that would type something are released while one of our search boxes has the cursor (`typing` in `src/main.js`), tray icon, opacity, marker size. Choices are remembered.
 
 README.md covers how to run, test and build it.
@@ -66,6 +66,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Icons drawn by the game on its own map work in the real game (655 at once), and move smoothly: "It works beautifully". The icon class also has `SetIconTooltipText` and `SetIconLabel`, which could show names in the game.
 - Recipes come from the wiki's `{{Recipe}}` template on 1,413 pages. 84 of 1,835 have no ingredients filled in (mostly capes) and are left out. 16 items have no picture.
 - The wiki's drop and shop tables can be asked for in bulk with `action=bucket` (tables `dropsline` and `storeline`). On 2026-12-25 they held 2,600 and 281 rows. 131 of the shop rows are things merchants buy from the player and are left out.
+- Alt+R was already taken on the owner's PC. Web pages say both AMD's Radeon software and NVIDIA's overlay use it. Which one the owner has isn't known.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
 - 377 wiki points were dropped because they were outside the surface map or malformed.
 - Five quests have no mapped location on the wiki: First Steps, Know It In Your Bones, Restoring Balance, Rune Mysteries, Saradomin's Grace. They still show their start text.
@@ -81,6 +82,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
 - The overlay should only appear in the game, not on the desktop or at the main menu (asked 2026-12-25).
+- Done should go back to the recipe, starting the app shouldn't show a shortcut error, and the minimap should pop up in Settings to be moved and resized, "Only time for it to pop up" (all asked 2026-12-25).
 - Pressing Map should move the map to the place and ping it, instead of only turning markers on. Pinned recipes need an X to remove them, and shortcuts shouldn't be limited to Alt (all asked 2026-12-25).
 - Items should say where they are found, gathered or bought, such as mobs, merchants or nodes, and a recipe can be pinned on the main game screen "for remembrance" (both asked 2026-12-25).
 - Search recipes in game, in a window like the "Database" one in the screenshot the owner sent on 2026-12-25. Only recipes were asked for, so skills, creatures and other database sections aren't included.
@@ -101,6 +103,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - True exclusive fullscreen isn't supported. Drawing there needs hooking into the game, as Overwolf does. That was avoided on purpose.
 - The game's program is assumed to be called `RSDragonwilds*.exe`, after its folder. If it isn't, the mod's report is used instead and the overlay shows over any program except Explorer.
 - Pinned recipes hide in menus and build mode by default, because the owner asked for that with the minimap. The setting is there in case they want them at a crafting bench.
+- "Only time for it to pop up" is taken to mean that the minimap doesn't show in the full overlay except in Settings. It still shows while playing.
+- A taken shortcut is moved to Ctrl+Alt, Alt+Shift or Ctrl+Shift with the same key, saved, and mentioned in the list and the tray message (`replaceTakenKeys` in `src/main.js`).
 - Map moves the overlay's own map, not the game's. Whether the mod could move the game's map hasn't been looked into.
 - When a source lists the same item more than once, the best chance is shown with "Up to".
 - Switching to another program hides the overlay, unless that program is on a different screen.
@@ -111,7 +115,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
 - The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The owner then confirmed that hiding works in build mode too. The player has no building setting (see `mod-log.txt`), so it must be recognised by the mouse cursor or by looking around being ignored.
 - **0.8.0's hiding outside the game has not been tried with the real game.** Tests replace what Windows reports, and the Windows build checks that asking Windows works.
-- The owner's photos show pinned recipes and item sources working in the real game on 0.9.0. **0.10.0 has not been tried there.**
+- The owner's photos show pinned recipes and item sources working in the real game on 0.9.0. The owner used 0.10.0's Map button there. **0.10.1 has not been tried there.**
 - In 0.9.0 the minimap showed one piece of map in its corner and no player in the middle. It had been measured while hidden (at the main menu, since 0.8.0 starts there), and Leaflet kept a size of zero. 0.10.0 measures again whenever a map appears or changes size (`refit`), and a test covers it. Leaflet's own `trackResize` is off for that reason.
 - Sources are only as complete as the wiki. A few pages have odd text, such as Small Animal Fang, which the wiki redirects to Small Bones.
 - 0.7.2 fixes a white arrow in the middle of the screen: the big map's player arrow was showing in **On game map**.
