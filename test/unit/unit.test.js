@@ -117,6 +117,30 @@ test('recipes are read from wiki pages, including untidy ones', async () => {
   assert.strictEqual(categorise('Food', 'Grill'), 'Food and potions');
 });
 
+test('sources are read from the wiki, best chance first', async () => {
+  const s = await import('../../scripts/source-parse.mjs');
+  assert.deepStrictEqual(['Always', '1/4', '20/100', 'Varies', undefined].map(s.chance), [1, 0.25, 0.2, null, null]);
+  assert.deepStrictEqual([['Flax (Farming)', 'other'], ['Zogre', 'combat'], ['Chest (Fellhollow)', 'other'], ['Goblin Pack', 'other'], ['Coal Node', 'other']].map((a) => s.kindOf(...a)),
+    ['farm', 'mob', 'loot', 'loot', 'gather']);
+  assert.deepStrictEqual(s.mergeDrops([{ from: 'A', qty: '1', share: 0.1 }, { from: 'B', qty: '2', share: 0.5 }, { from: 'A', qty: '3', share: 1 }]),
+    [{ from: 'A', qty: '3', share: 1, upTo: true }, { from: 'B', qty: '2', share: 0.5 }]);
+  assert.deepStrictEqual(s.placesOf("{{Infobox Monster\n|location1 = * [[A]]\n* [[Cave|B]] in [[C]]\n|location2 = [[A]]<br>D\n}}"), ['A', 'B in C', 'D']);
+  assert.strictEqual(s.hintFrom("{{Infobox Item|name=X}}\n'''X''' is [[red]]. It is found in [[Y]].\n\n==More=="), 'It is found in Y.');
+});
+
+test('every ingredient that nobody makes says where to get it', () => {
+  const read = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, `../../data/${n}.json`), 'utf8'));
+  const { recipes } = read('recipes');
+  const { items, places } = read('sources');
+  const made = new Set(recipes.flatMap((r) => [r.out, r.picture]));
+  for (const name of new Set(recipes.flatMap((r) => r.mats.map((m) => m[0])))) {
+    const s = items[name];
+    if (!made.has(name)) assert.ok(s?.from || s?.sold || s?.hint, name);
+  }
+  assert.deepStrictEqual(items['Ascension Shard (Power Level 5)'].from.filter((f) => f[0] === 'mob').map((f) => f[1]), ['Green Dragon', 'Imaru', 'Zogre']);
+  assert.ok(!/[{}|<>]|\[\[/.test([...Object.values(places).flat(), ...Object.values(items).flatMap((i) => [i.about, i.hint])].join(' ')), 'leftover wiki markup');
+});
+
 test('shipped recipes are complete', () => {
   const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/recipes.json'), 'utf8'));
   assert.ok(data.recipes.length > 1700);

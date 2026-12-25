@@ -275,7 +275,7 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await shot('recipe');
   await page.click('.mat:has-text("Bronze Bar")');
   assert.match(await page.textContent('#recipe-detail h3'), /Bronze Bar/);
-  assert.match(await page.textContent('#recipe-detail h4'), /Used to make \d+/);
+  assert.match(await page.textContent('#recipe-detail h4:has-text("Used to make")'), /Used to make \d+/);
   await page.click('#recipe-back');
   assert.match(await page.textContent('#recipe-detail h3'), /Bronze Sword/);
   await page.click('#recipe-back');
@@ -286,6 +286,23 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await shot('recipes');
   await page.click('#recipe-close');
   assert.ok(!(await page.isVisible('#recipes')));
+
+  // Something found rather than made: who drops it, and where that is on the map.
+  await page.click('#recipes-toggle');
+  await page.click('#recipe-categories button:has-text("Everything")');
+  await page.fill('#recipe-search', 'ascension shard (power level 5)');
+  await page.locator('#recipe-grid .card').first().click();
+  assert.match(await page.textContent('#recipe-detail'), /Dropped by.*Green Dragon.*15–20.*Always.*Zogre.*20%.*In chests and rewards/s);
+  await shot('sources');
+  await page.click('[aria-label="Show Green Dragon on map"]');
+  assert.ok(!(await page.isVisible('#recipes')));
+  assert.ok(await page.evaluate(() => active.has('type:Green Dragon')));
+  await page.evaluate(() => { disable('type:Green Dragon'); saveEnabled(); renderList(); });
+  await page.click('#recipes-toggle');
+  await page.fill('#recipe-search', 'flax');
+  await page.locator('#recipe-grid .card', { has: page.locator('b', { hasText: /^Flax$/ }) }).click();
+  assert.match(await page.textContent('#recipe-detail'), /Domri - The Merchant.*12 Garou Chit/s);
+  await page.click('#recipe-close');
 
   // While playing, the shortcut opens just this window, and closing it goes back to playing.
   await page.evaluate(() => overlay.lock());
@@ -300,6 +317,46 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   assert.ok(!(await page.isVisible('#recipes')));
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
+});
+
+test('recipes can be pinned to the screen, moved, and stay while playing', async () => {
+  await page.click('#recipes-toggle');
+  await page.fill('#recipe-search', 'bronze sword');
+  await page.locator('#recipe-grid .card').first().click();
+  await page.click('text=Pin to screen');
+  assert.ok(await page.isVisible('text=Unpin from screen'));
+  await page.fill('#recipe-search', 'bronze bar');
+  await page.locator('#recipe-grid .card').first().click();
+  await page.click('text=Pin to screen');
+  await page.click('#recipe-close');
+  assert.match(await page.textContent('#pins'), /Bronze Sword.*8Bronze Bar.*4Leather.*Bronze Bar/s);
+  const before = await page.locator('#pins').boundingBox();
+  await page.mouse.move(before.x + 60, before.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 40, before.y - 36, { steps: 4 });
+  await page.mouse.up();
+  const after = await page.locator('#pins').boundingBox();
+  assert.deepStrictEqual([after.x - before.x, after.y - before.y].map(Math.round), [-100, -50]);
+  await page.click('[aria-label="Unpin Bronze Bar"]');
+  assert.strictEqual(await page.locator('.pin').count(), 1);
+
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(await page.isVisible('#pin-list'));
+  assert.ok(!(await page.isVisible('#pins-close')));
+  await shot('pins');
+  await page.evaluate(() => { inMenu = true; showInMenu(); });
+  assert.ok(!(await page.isVisible('#pin-list')), 'hidden in menus');
+  await page.evaluate(() => { inMenu = false; showInMenu(); });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('key', 'pinsKey'));
+  await page.waitForSelector('#pins', { state: 'hidden' });
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  const saved = await page.evaluate(() => overlay.getSettings());
+  assert.deepStrictEqual([saved.pins.on, saved.pins.items.length], [false, 1]);
+  await page.evaluate(() => { $('pins-on').click(); });
+  await page.click('.unpin');
+  assert.ok(!(await page.isVisible('#pins')));
 });
 
 test('only appears while the player is in the game', async () => {

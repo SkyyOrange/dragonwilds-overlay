@@ -1,4 +1,4 @@
-/* global L, Align, Follow, Minimap, Recipes, overlay */
+/* global L, Align, Follow, Minimap, Pins, Recipes, overlay */
 const $ = (id) => document.getElementById(id);
 const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
 const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
@@ -310,7 +310,7 @@ function setThrough(value) {
 function checkMouse(x, y) {
   if (document.body.classList.contains('locked')) return;
   const ours = (!following && !peeking) || document.querySelector('dialog[open]')
-    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #recipes');
+    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #pins, #recipes');
   if (!holding) setThrough(!ours);
 }
 addEventListener('mousemove', (e) => checkMouse(e.clientX, e.clientY), true);
@@ -322,7 +322,10 @@ const arrows = [];
 
 let hasMod = false;
 let inMenu = false; // or in no world at all, such as at the game's main menu
-const showInMenu = () => document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
+const showInMenu = () => {
+  document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
+  document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus);
+};
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
@@ -535,6 +538,7 @@ function endAlign() {
 const KEY_NAMES = {
   toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
   followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
+  pinsKey: 'Pinned recipes on or off',
 };
 
 function showKeys() {
@@ -599,7 +603,7 @@ async function init() {
   sheet.src = '../data/icons.png';
   await sheet.decode();
   const iconFor = (e) => icons.where[e.group === 'quests' ? `quest:${e.kind === 'primary' ? 'primary' : 'secondary'}` : e.name];
-  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Treasure'];
+  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Merchants', 'Treasure'];
   const quests = data.quests.map((q) => ({ ...q, group: 'quests', section: q.kind === 'primary' ? 'Main quests' : 'Side quests' }));
   const order = (e) => GROUPS.findIndex((g) => g[0] === e.group) * 100 + SECTION_ORDER.indexOf(e.section);
   entries = [...data.types, ...quests]
@@ -637,10 +641,11 @@ async function init() {
   showPlayer(null);
 
   // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
-  const recipes = Recipes.create(data.recipes, {
+  const recipes = Recipes.create(data.recipes, data.sources, {
     openWiki: overlay.openWiki,
     close: () => showRecipes(false),
-    findOnMap(name) {
+    findOnMap(full) {
+      const name = full.replace(/^(?!Chest|Buried)(.*?) \((?:node|Grim Reaper|Scorned Wilderness)\)$/, '$1');
       const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
       return entry && (() => {
         if (peeking) overlay.show();
@@ -651,6 +656,21 @@ async function init() {
         if (settings.mode === 'own') map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { maxZoom: 4, animate: false, paddingTopLeft: [362, 80], paddingBottomRight: [40, 40] });
       });
     },
+  });
+  const pins = Pins.create(recipes.ways, settings.pins, {
+    picture: recipes.picture,
+    open: (way) => { showRecipes(true); recipes.open(way); },
+    save: () => overlay.setSettings({ pins: settings.pins }),
+  });
+  recipes.usePins(pins);
+  pins.onChange(() => { $('pins-on').checked = settings.pins.on; });
+  $('pins-on').checked = settings.pins.on;
+  $('pins-on').addEventListener('change', (e) => pins.setOn(e.target.checked));
+  $('pins-menus').checked = settings.pins.hideInMenus;
+  $('pins-menus').addEventListener('change', (e) => {
+    settings.pins.hideInMenus = e.target.checked;
+    showInMenu();
+    overlay.setSettings({ pins: settings.pins });
   });
   const showRecipes = (value) => {
     if (!value && peeking) { overlay.endPeek(); return; }
@@ -678,6 +698,7 @@ async function init() {
   showKeys();
   overlay.onKey((name) => {
     if (name === 'recipesKey') showRecipes(!recipes.shown);
+    else if (name === 'pinsKey') pins.setOn(!settings.pins.on);
     else if (name === 'miniKey') showMini(!settings.mini.on);
     else if (name === 'modeKey') { if (!aligning) setMode(settings.mode === 'own' ? 'game' : 'own'); }
     else if (name === 'followKey') mini.setFollow(!settings.mini.follow);

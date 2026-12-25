@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.8.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.9.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Press **Alt+L** for the list and **Alt+M** to show or hide everything.
 
@@ -37,9 +37,13 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 **Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
 
+Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** shows that mob, node or merchant on the map. The **Found or bought** category lists the things that have no recipe.
+
+**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or choose **Unpin**. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
+
 ### Shortcuts
 
-Every shortcut can be changed under Settings: show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, and recipes. While choosing one, Backspace turns it off, except for the first two.
+Every shortcut can be changed under Settings: show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
 
 ## Develop
 
@@ -53,6 +57,7 @@ Needs Node.js 22 or newer.
 | `npm run update-data` | Refresh locations from the wiki after a game update |
 | `npm run update-icons` | Rebuild the marker icons after `update-data` adds new types |
 | `npm run update-recipes` | Refresh recipes and item pictures from the wiki after a game update (about 1.5 minutes) |
+| `npm run update-sources` | Refresh where things come from, after `update-recipes` |
 | `npm run update-map` | Rebuild map recognition data if the game's map picture changes |
 | `npm run dist` | Build the Windows .exe into `dist/` |
 
@@ -60,6 +65,6 @@ Picking this up, as a person or an AI assistant? Read [HANDOVER.md](HANDOVER.md)
 
 ## Credits and licence
 
-Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The recipes in `data/recipes.json` come from the same wiki under the same licence. The icons in `data/icons.png` and `data/items.png` are game pictures from it. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
+Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The recipes in `data/recipes.json` and the sources in `data/sources.json` come from the same wiki under the same licence. The icons in `data/icons.png` and `data/items.png` are game pictures from it. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
 
 Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.

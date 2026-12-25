@@ -184,3 +184,25 @@ dialog form { text-align: right; margin-top: 16px; }
 .mat b { color: var(--gold); }
 
 #mod-old { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }
+#recipe-detail p.where { color: var(--ink); max-width: 75ch; margin-top: 14px; }
+.way-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px 56px; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); min-height: 44px; }
+.source small { display: block; color: var(--dim); font-size: 13px; }
+.sources > .link { padding: 8px 0; }
+
+/* ---- Pinned recipes ---- */
+#pins { position: absolute; z-index: 1040; width: 250px; }
+#pins-bar { display: flex; align-items: center; padding: 2px 4px 2px 12px; cursor: move; user-select: none; touch-action: none; background: var(--ground); border-radius: 6px 6px 0 0; }
+#pins-bar span { flex: 1; color: var(--dim); }
+#pin-list { background: rgb(24 29 26 / .88); border-radius: 0 0 6px 6px; max-height: calc(100vh - 60px); overflow: hidden auto; scrollbar-width: none; }
+.pin { padding: 8px 12px 10px; }
+.pin + .pin { border-top: 1px solid var(--line); }
+.pin header { display: flex; align-items: center; gap: 6px; }
+.pin-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; text-align: left; }
+.pin small { display: block; color: var(--dim); font-size: 13px; margin: 2px 0 4px; }
+.pin p { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.pin p b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Like the minimap: the controls go while playing, and what is left stays where it was. */
+.locked #pins-bar, .locked .unpin { visibility: hidden; }
+.locked #pin-list { border-radius: 6px; }
+.pins-in-menu.locked #pins, .tracking.locked #pins, .aligning #pins { display: none; }

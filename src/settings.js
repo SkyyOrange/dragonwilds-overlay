@@ -11,12 +11,15 @@ const DEFAULTS = {
   zoomInKey: 'Alt+PageUp',
   zoomOutKey: 'Alt+PageDown',
   recipesKey: 'Alt+R',
+  pinsKey: 'Alt+P',
   mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
   onlyInGame: true, // stay hidden on the desktop and at the game's main menu
   opacity: 0.9,
   markerSize: 1,
   // The small map. x and y are filled in the first time it opens.
   mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true },
+  // Recipes kept on screen. x and y are filled in the first time there is one.
+  pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
   enabled: [],
@@ -50,6 +53,12 @@ function cleanMini(m) {
   return out;
 }
 
+function cleanPins(p) {
+  const at = (v) => (Number.isFinite(v) ? v : null);
+  const items = Array.isArray(p?.items) ? p.items.filter((x) => typeof x === 'string') : [];
+  return { on: p?.on !== false, x: at(p?.x), y: at(p?.y), hideInMenus: p?.hideInMenus !== false, items };
+}
+
 function clean(s) {
   const views = {};
   for (const mode of ['own', 'game']) {
@@ -62,6 +71,7 @@ function clean(s) {
     opacity: within(s.opacity, 0.2, 1, DEFAULTS.opacity),
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     mini: cleanMini(s.mini),
+    pins: cleanPins(s.pins),
     follow: s.follow !== false,
     onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
