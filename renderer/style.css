@@ -33,7 +33,7 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 .locked:not(.game) #map { display: none; }
 
 #mini {
-  position: absolute; z-index: 999; display: flex; flex-direction: column;
+  position: absolute; z-index: 1050; display: flex; flex-direction: column;
 }
 #mini-bar { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; cursor: move; user-select: none; touch-action: none; }
 #mini-bar span { flex: 1; color: var(--dim); }
@@ -41,7 +41,7 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 #mini-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; z-index: 1000;
   background: linear-gradient(135deg, transparent 50%, var(--gold) 50%); }
 /* Hidden but still taking up room, so the map stays where it is when you start playing. */
-.locked #mini-bar, .locked #mini-size { visibility: hidden; }
+.locked #mini-bar, .locked #mini-size, .peek #mini-bar, .peek #mini-size { visibility: hidden; }
 .aligning #mini { display: none; }
 #mini-bar { background: var(--ground); border-radius: 6px 6px 0 0; }
 #mini-map { border: 2px solid var(--ground); border-radius: 0 0 6px 6px; }
@@ -51,7 +51,7 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 #mini .leaflet-overlay-pane { visibility: visible; }
 #mini .leaflet-tile-pane { display: block; }
 /* Outside the normal playing screen. With our own big map open it stays, so it can still be arranged. */
-.in-menu.locked #mini, .in-menu.game #mini { display: none; }
+.in-menu.locked #mini, .in-menu.peek #mini, .in-menu.game #mini { display: none; }
 /* The game's own map is open, so the small one would only cover it. */
 .game.tracking #mini { visibility: hidden; }
 .game.tracking #mini .leaflet-overlay-pane { visibility: hidden; }
@@ -113,6 +113,7 @@ footer { display: flex; justify-content: space-between; padding: 6px 8px; border
 
 #bar {
   position: absolute; z-index: 1000; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 378px); flex-wrap: wrap; justify-content: flex-end; /* clear of the list on small screens */
   background: var(--ground); border-radius: 8px; padding: 8px;
 }
 #bar label { display: flex; align-items: center; gap: 8px; color: var(--dim); padding: 0 4px; }
@@ -142,3 +143,40 @@ dialog label { display: flex; justify-content: space-between; align-items: cente
 dialog form { text-align: right; margin-top: 16px; }
 #key-message { color: var(--dim); min-height: 1.4em; }
 #key-message.bad { color: var(--bad); }
+
+/* ---- Recipes ---- */
+/* Opened on its own over the game: nothing else of ours that wasn't there before. */
+.peek #panel, .peek #bar, .peek #hint, .peek:not(.game) #map { display: none; }
+#recipes {
+  position: absolute; z-index: 1100; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(1040px, calc(100vw - 32px)); height: min(760px, calc(100vh - 32px));
+  display: flex; flex-direction: column; background: var(--ground); border: 1px solid var(--line); border-radius: 8px;
+}
+#recipes[hidden], #recipes [hidden] { display: none; }
+#recipe-bar { display: flex; align-items: center; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; touch-action: none; }
+#recipe-bar span { flex: 1; font-weight: 600; }
+#recipe-main { flex: 1; display: flex; min-height: 0; }
+#recipe-categories { width: 190px; padding: 14px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); }
+#recipe-categories button { text-align: left; background: none; border-color: transparent; }
+#recipe-categories button[aria-pressed=true] { background: var(--raised); color: var(--gold); }
+#recipe-side { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 0 0 16px; }
+#recipe-top { display: flex; gap: 8px; padding-right: 16px; }
+#recipe-search { flex: 1; }
+#recipe-count { margin: 8px 0; color: var(--dim); }
+#recipe-body { flex: 1; overflow-y: auto; scrollbar-color: var(--line) transparent; padding: 2px 16px 16px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.card { display: flex; align-items: center; gap: 12px; padding: 8px 10px; text-align: left; min-width: 0; }
+.card > span:last-child { min-width: 0; }
+.card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.card small { color: var(--dim); font-size: 13px; }
+.item { flex: none; background-repeat: no-repeat; }
+#recipe-detail { padding-top: 14px; }
+#recipe-detail p { margin: 6px 0; color: var(--dim); }
+#recipe-detail h3 { margin: 0; font-size: 18px; }
+#recipe-detail h4 { margin: 20px 0 10px; font-size: 15px; color: var(--gold); }
+#recipe-detail .title { display: flex; gap: 16px; }
+.links { display: flex; gap: 16px; }
+.way { margin-top: 14px; padding: 8px 14px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.mats { display: flex; flex-wrap: wrap; gap: 8px; }
+.mat { display: flex; align-items: center; gap: 8px; }
+.mat b { color: var(--gold); }

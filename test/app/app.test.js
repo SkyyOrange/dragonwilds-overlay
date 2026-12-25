@@ -250,6 +250,42 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   assert.strictEqual(read().length, 2);
 });
 
+test('recipes can be searched, followed to their ingredients, and opened alone over the game', async () => {
+  await page.click('#recipes-toggle');
+  await page.fill('#recipe-search', 'bronze sword');
+  assert.strictEqual(await page.locator('#recipe-grid .card b').first().textContent(), 'Bronze Sword');
+  await page.locator('#recipe-grid .card').first().click();
+  assert.match(await page.textContent('#recipe-detail'), /Blacksmith's Bench.*60 Artisan XP.*8Bronze Bar.*4Leather/s);
+  await shot('recipe');
+  await page.click('.mat:has-text("Bronze Bar")');
+  assert.match(await page.textContent('#recipe-detail h3'), /Bronze Bar/);
+  assert.match(await page.textContent('#recipe-detail h4'), /Used to make \d+/);
+  await page.click('#recipe-back');
+  assert.match(await page.textContent('#recipe-detail h3'), /Bronze Sword/);
+  await page.click('#recipe-back');
+  await page.fill('#recipe-search', '');
+  await page.click('#recipe-categories button:has-text("Buildings")');
+  await page.locator('#recipe-body').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await page.waitForFunction(() => document.querySelectorAll('#recipe-grid .card').length > 90);
+  await shot('recipes');
+  await page.click('#recipe-close');
+  assert.ok(!(await page.isVisible('#recipes')));
+
+  // While playing, the shortcut opens just this window, and closing it goes back to playing.
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+R')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.waitForSelector('body.peek');
+  assert.ok(await page.isVisible('#recipes'));
+  for (const id of ['#panel', '#bar', '#map']) assert.ok(!(await page.isVisible(id)), id);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('body.locked:not(.peek)');
+  assert.ok(!(await page.isVisible('#recipes')));
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
 test('markers follow the game map as it moves, zooms and closes', async () => {
   await app.evaluate(async ({ BrowserWindow, screen }, file) => {
     const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, focusable: false });

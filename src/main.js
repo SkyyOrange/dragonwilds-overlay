@@ -13,11 +13,13 @@ let tray;
 let settings;
 let settingsPath;
 let locked = false;
+let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => show());
+  // Starting the app again with --recipes opens the recipe window, for people who'd rather use a shortcut icon.
+  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : show()));
   app.whenReady().then(start);
 }
 
@@ -116,6 +118,7 @@ function toggle() {
 function setLocked(value) {
   if (!win) return;
   locked = value;
+  if (peek) { peek = null; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   if (value) {
@@ -134,13 +137,30 @@ function setLocked(value) {
   win.webContents.send('locked', value);
 }
 
+// Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
+function toggleRecipes() {
+  if (peek) endPeek();
+  else if (win.isVisible() && !locked) win.webContents.send('key', 'recipesKey');
+  else {
+    const before = locked ? 'locked' : 'hidden';
+    show();
+    peek = before;
+    win.webContents.send('peek', true);
+  }
+}
+
+function endPeek() {
+  if (peek === 'locked') setLocked(true);
+  else if (peek) hide();
+}
+
 function registerKeys() {
   globalShortcut.unregisterAll();
   const failed = [];
   for (const name of settingsFile.KEYS) {
     const key = settings[name];
     if (!key) continue;
-    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked) }[name] ?? (() => win.webContents.send('key', name));
+    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked), recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
     let ok = false;
     try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
     if (!ok) failed.push(key);
@@ -154,7 +174,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json') }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json') }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
@@ -191,6 +211,8 @@ ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 ipcMain.handle('mouse:through', (_e, value) => {
   if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
 });
+ipcMain.handle('peek:end', () => endPeek());
+ipcMain.handle('overlay:show', () => show());
 ipcMain.handle('overlay:hide', () => hide());
 ipcMain.handle('overlay:lock', () => setLocked(true));
 ipcMain.handle('overlay:quit', () => quit());

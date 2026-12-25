@@ -101,3 +101,25 @@ test('marker lists for the game are complete, limited, and clean up after themse
   assert.deepStrictEqual(gamemap.parseShown('12 3 ok end\n'), { revision: 12, count: 3, ok: true });
   assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
 });
+
+test('recipes are read from wiki pages, including untidy ones', async () => {
+  const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
+  const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}
+{{Multi Recipe|title1=A|recipe1={{Recipe\n|facility = [[Grill]]\n|skill = Cooking\n|skillxp = {{CookingXP|Pie}}\n|mat1 = Flour|mat1qty = 1,200\n|mat2 = \n|output1 = Pie|output1pic=Pie (Big)|recipe = PLAN: Pie}}}}
+{{Recipe|facility=Grill|mat1=|output1=Pie}}`;
+  assert.deepStrictEqual(xpTemplates(text), ['{{CookingXP|Pie}}']);
+  assert.deepStrictEqual(parseRecipes('Pie', text, new Map([['{{CookingXP|Pie}}', '12']])), [
+    { out: 'Pie', qty: 1, picture: 'Pie (Big)', page: 'Pie', at: 'Grill', skill: 'Cooking', xp: 12, learn: 'PLAN: Pie', mats: [['Flour', 1200]] },
+  ]);
+  assert.deepStrictEqual(parseItem(text), { type: 'Food', group: '', about: 'A pie.', picture: 'Pie.png' });
+  assert.strictEqual(categorise('Food', 'Grill'), 'Food and potions');
+});
+
+test('shipped recipes are complete', () => {
+  const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/recipes.json'), 'utf8'));
+  assert.ok(data.recipes.length > 1700);
+  for (const r of data.recipes) {
+    assert.ok(r.out && r.mats.length && r.mats.every(([n, q]) => n && q > 0), r.out);
+    assert.ok(!/[{}|<>]|\[\[/.test([r.out, r.at, r.learn, r.about, ...r.mats.map((m) => m[0])].join(' ')), `${r.out} has leftover wiki markup`);
+  }
+});

@@ -10,6 +10,7 @@ const DEFAULTS = {
   followKey: '',
   zoomInKey: 'Alt+PageUp',
   zoomOutKey: 'Alt+PageDown',
+  recipesKey: 'Alt+R',
   mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
   opacity: 0.9,
   markerSize: 1,

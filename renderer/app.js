@@ -1,4 +1,4 @@
-/* global L, Align, Follow, Minimap, overlay */
+/* global L, Align, Follow, Minimap, Recipes, overlay */
 const $ = (id) => document.getElementById(id);
 const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
 const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
@@ -298,6 +298,7 @@ function setMode(mode) {
 // ---- Mouse ---------------------------------------------------------------
 // Over the game's map, everything except our own controls lets the mouse through to the game.
 let through = false;
+let peeking = false; // only the recipe window is open, over the game
 let holding = false; // a button went down on one of our controls
 
 function setThrough(value) {
@@ -308,8 +309,8 @@ function setThrough(value) {
 
 function checkMouse(x, y) {
   if (document.body.classList.contains('locked')) return;
-  const ours = !following || document.querySelector('dialog[open]')
-    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini');
+  const ours = (!following && !peeking) || document.querySelector('dialog[open]')
+    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #recipes');
   if (!holding) setThrough(!ours);
 }
 addEventListener('mousemove', (e) => checkMouse(e.clientX, e.clientY), true);
@@ -393,7 +394,7 @@ function updateFollow() {
   if (want === following) return;
   following = want;
   document.body.classList.toggle('searching', want);
-  if (!want) { document.body.classList.remove('tracking'); setThrough(false); }
+  if (!want) { document.body.classList.remove('tracking'); if (!peeking) setThrough(false); }
   canMove(!want); // the game's map decides the view
   motion = null;
   if (!want) { Follow.stop(); hint(''); return; }
@@ -530,7 +531,7 @@ function endAlign() {
 // ---- Settings ------------------------------------------------------------
 const KEY_NAMES = {
   toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
-  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out',
+  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
 };
 
 function showKeys() {
@@ -629,6 +630,35 @@ async function init() {
   $('mini-close').addEventListener('click', () => showMini(false));
   overlay.onPosition(showPlayer);
 
+  // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
+  const recipes = Recipes.create(data.recipes, {
+    openWiki: overlay.openWiki,
+    close: () => showRecipes(false),
+    findOnMap(name) {
+      const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
+      return entry && (() => {
+        if (peeking) overlay.show();
+        showRecipes(false);
+        enable(entry);
+        saveEnabled();
+        renderList();
+        if (settings.mode === 'own') map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { maxZoom: 4, animate: false, paddingTopLeft: [362, 80], paddingBottomRight: [40, 40] });
+      });
+    },
+  });
+  const showRecipes = (value) => {
+    if (!value && peeking) { overlay.endPeek(); return; }
+    recipes.show(value);
+    $('recipes-toggle').setAttribute('aria-pressed', value);
+  };
+  $('recipes-toggle').addEventListener('click', () => showRecipes(!recipes.shown));
+  overlay.onPeek((value) => {
+    peeking = value;
+    document.body.classList.toggle('peek', value);
+    recipes.show(value);
+    $('recipes-toggle').setAttribute('aria-pressed', value);
+  });
+
   setMode(settings.mode);
   const byId = new Map(entries.map((e) => [e.id, e]));
   for (const id of settings.enabled) if (byId.has(id)) enable(byId.get(id));
@@ -641,7 +671,8 @@ async function init() {
   }
   showKeys();
   overlay.onKey((name) => {
-    if (name === 'miniKey') showMini(!settings.mini.on);
+    if (name === 'recipesKey') showRecipes(!recipes.shown);
+    else if (name === 'miniKey') showMini(!settings.mini.on);
     else if (name === 'modeKey') { if (!aligning) setMode(settings.mode === 'own' ? 'game' : 'own'); }
     else if (name === 'followKey') mini.setFollow(!settings.mini.follow);
     else mini.map.setZoom(mini.map.getZoom() + (name === 'zoomInKey' ? 0.5 : -0.5), { animate: false });
@@ -721,6 +752,7 @@ async function init() {
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
     if (aligning) endAlign();
+    else if (recipes.shown) showRecipes(false);
     else overlay.hide();
   });
   document.body.dataset.ready = 'true';
