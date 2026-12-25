@@ -7,6 +7,8 @@ const DEFAULTS = {
   mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
   opacity: 0.9,
   markerSize: 1,
+  corner: 'top-right', // where the small map sits while playing
+  cornerSize: 380,
   enabled: [],
   views: {},
 };
@@ -41,6 +43,8 @@ function clean(s) {
     mode: s.mode === 'game' ? 'game' : 'own',
     opacity: within(s.opacity, 0.2, 1, DEFAULTS.opacity),
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
+    corner: ['top-right', 'top-left', 'bottom-right', 'bottom-left'].includes(s.corner) ? s.corner : DEFAULTS.corner,
+    cornerSize: within(s.cornerSize, 240, 640, DEFAULTS.cornerSize),
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,
   };

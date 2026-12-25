@@ -31,7 +31,7 @@
   </div>
   <label id="opacity-label">Opacity <input id="opacity" type="range" min="0.2" max="1" step="0.05"></label>
   <button id="align">Line up</button>
-  <button id="lock">Click through <kbd id="lock-key"></kbd></button>
+  <button id="lock">Play with overlay <kbd id="lock-key"></kbd></button>
   <button id="hide">Hide <kbd id="toggle-key"></kbd></button>
 </div>
 
@@ -40,9 +40,18 @@
 <dialog id="settings">
   <h2>Settings</h2>
   <label>Show or hide <button id="set-toggle" class="key"></button></label>
-  <label>Click through to game <button id="set-lock" class="key"></button></label>
+  <label>Play with overlay <button id="set-lock" class="key"></button></label>
   <p id="key-message" role="status">Select a shortcut, then press the new keys.</p>
   <label>Marker size <input id="marker-size" type="range" min="0.6" max="2" step="0.1"></label>
+  <label>Corner map position
+    <select id="corner">
+      <option value="top-right">Top right</option>
+      <option value="top-left">Top left</option>
+      <option value="bottom-right">Bottom right</option>
+      <option value="bottom-left">Bottom left</option>
+    </select>
+  </label>
+  <label>Corner map size <input id="corner-size" type="range" min="240" max="640" step="20"></label>
   <form method="dialog"><button>Done</button></form>
 </dialog>
 

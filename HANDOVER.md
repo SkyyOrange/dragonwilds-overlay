@@ -8,11 +8,12 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.1.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.2.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers only, lined up by clicking two matching places).
-- Click-through mode, changeable shortcuts, tray icon, opacity, marker size. Choices are remembered.
+- **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own map shrinks to a corner map. It shows a fixed area, because the player's position isn't known.
+- Changeable shortcuts, tray icon, opacity, marker size. Choices are remembered.
 
 README.md covers how to run, test and build it.
 
@@ -43,13 +44,15 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Owner's decisions
 
 - Find resources, mobs and quests first.
+- The owner plays on Windows in borderless fullscreen.
+- The overlay should stay up during play, like Overwolf apps, without leaving the game (asked 2026-12-25).
 - Always leave handover notes for ChatGPT or other AIs.
 
 ## Assumptions made by the assistant
 
-- Windows PC (confirmed), game in borderless or windowed mode (not confirmed).
 - The app never reads the game's memory or files. This is the cautious choice, and it means there is no live player position.
 - The owner's screenshot of a web map was treated as inspiration for the list and toggles.
+- True exclusive fullscreen isn't supported. Drawing there needs hooking into the game, as Overwolf does. That was avoided on purpose.
 - The shortcuts Alt+M and Alt+L were picked to avoid TH.GL's F5 to F10 keys. They haven't been checked against the game's own keys.
 
 ## Not tested or unfinished
@@ -63,4 +66,4 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-Have the owner try it with the game, then fix whatever that shows. After that, ideas to raise with the owner: marking things as found, a corner minimap, following the game's map automatically by screen capture.
+Have the owner try it with the game, then fix whatever that shows. After that, ideas to raise with the owner: marking things as found, following the game's map automatically by screen capture.

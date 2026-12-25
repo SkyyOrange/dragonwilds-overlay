@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.1.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.2.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Press **Alt+M** to show or hide the overlay.
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
@@ -16,7 +16,7 @@ An internet connection is needed for the map picture. The marker locations are b
 - **Overlay map** shows a full map of Ashenfall over the game.
 - **On game map** puts only the markers over the game's own map. Open the map in the game first, then choose **Line up** and click two places on both maps. If you move or zoom the game's map, drag or scroll the markers to match, or line up again.
 
-**Alt+L** lets clicks go through the markers to the game. Both shortcuts can be changed under Settings.
+**Alt+L** keeps the overlay up while you play, and all clicks and keys go to the game. **Overlay map** shrinks to a small map in the corner, showing whatever was in the middle of the big one. **On game map** leaves the markers in place. Press Alt+L again for the full overlay. The corner and size are under Settings. Both shortcuts can be changed under Settings.
 
 ## Develop
 

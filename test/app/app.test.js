@@ -113,6 +113,29 @@ test('choices survive a restart', async () => {
   assert.strictEqual(await page.getAttribute('#mode-game', 'aria-checked'), 'true');
 });
 
+test('playing with our own map shrinks it to a corner, and back', async () => {
+  await page.click('#mode-own');
+  await page.evaluate(() => map.setView([60000, 100000], 2, { animate: false }));
+  const look = () => page.evaluate(() => {
+    const r = document.getElementById('map').getBoundingClientRect();
+    const c = map.getCenter();
+    return { w: r.width, right: innerWidth - r.right, top: r.top, full: r.width === innerWidth, x: c.lng, y: c.lat, size: map.getSize().x };
+  });
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.corner');
+  const small = await look();
+  assert.deepStrictEqual([small.w, small.right, small.top], [380, 16, 16]);
+  assert.ok(small.size < 381 && Math.abs(small.x - 100000) < 1500 && Math.abs(small.y - 60000) < 1500, JSON.stringify(small));
+  assert.strictEqual(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocused()), false);
+  await page.waitForTimeout(1200);
+  await shot('corner');
+  // What a second launch does: bring the full overlay back.
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.corner)');
+  const big = await look();
+  assert.ok(big.full && Math.abs(big.x - 100000) < 1500, JSON.stringify(big));
+});
+
 test('stays responsive with everything switched on', async () => {
   await page.click('#mode-own');
   const ms = await page.evaluate(async () => {

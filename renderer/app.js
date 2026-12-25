@@ -207,7 +207,7 @@ function showCount() {
 // ---- Overlay map or game map ---------------------------------------------
 let saveTimer;
 function rememberView() {
-  if (aligning) return;
+  if (aligning || document.body.classList.contains('corner')) return;
   clearTimeout(saveTimer);
   const c = map.getCenter();
   settings.views[settings.mode] = { lat: c.lat, lng: c.lng, zoom: map.getZoom() };
@@ -230,6 +230,33 @@ function setMode(mode) {
   $('opacity-label').hidden = mode === 'game';
   $('align').hidden = mode === 'own';
   applyView();
+}
+
+// The small map shows whatever was in the middle of the big one.
+function setPlaying(value) {
+  const { classList } = document.body;
+  classList.toggle('locked', value);
+  const corner = value && settings.mode === 'own';
+  if (corner === classList.contains('corner')) return;
+  const centre = map.getCenter();
+  const zoom = map.getZoom();
+  if (corner) settings.views.own = { lat: centre.lat, lng: centre.lng, zoom };
+  classList.add('corner');
+  map.invalidateSize({ animate: false, pan: false });
+  if (corner) map.setView(centre, zoom, { animate: false });
+  else {
+    const view = settings.views.own;
+    classList.remove('corner');
+    // Resizing reports a move, which would otherwise replace the remembered view.
+    map.invalidateSize({ animate: false, pan: false });
+    settings.views.own = view;
+    applyView();
+  }
+}
+
+function applyCorner() {
+  document.body.dataset.corner = settings.corner;
+  document.documentElement.style.setProperty('--corner-size', `${settings.cornerSize}px`);
 }
 
 function hint(text, bad = false, ms = 0) {
@@ -391,6 +418,12 @@ async function init() {
   $('marker-size').addEventListener('input', (e) => { settings.markerSize = Number(e.target.value); resizeMarks(); });
   $('marker-size').addEventListener('change', () => overlay.setSettings({ markerSize: settings.markerSize }));
 
+  $('corner').value = settings.corner;
+  $('corner-size').value = settings.cornerSize;
+  applyCorner();
+  $('corner').addEventListener('change', (e) => { settings.corner = e.target.value; applyCorner(); overlay.setSettings({ corner: settings.corner }); });
+  $('corner-size').addEventListener('change', (e) => { settings.cornerSize = Number(e.target.value); applyCorner(); overlay.setSettings({ cornerSize: settings.cornerSize }); });
+
   $('search').addEventListener('input', renderList);
   $('clear').addEventListener('click', () => { for (const id of [...active.keys()]) disable(id); saveEnabled(); renderList(); });
   $('mode-own').addEventListener('click', () => setMode('own'));
@@ -410,7 +443,7 @@ async function init() {
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
   overlay.onLocked((value) => {
     if (value && aligning) endAlign();
-    document.body.classList.toggle('locked', value);
+    setPlaying(value);
   });
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;

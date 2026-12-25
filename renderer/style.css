@@ -27,6 +27,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 .leaflet-tooltip b { display: block; font-weight: 600; }
 .leaflet-tooltip span { color: var(--dim); }
 
+/* While playing, our own map shrinks to a corner so the game stays visible. */
+.corner #map { inset: auto; width: var(--corner-size); height: calc(var(--corner-size) * .8); border: 2px solid var(--ground); border-radius: 8px; }
+.corner[data-corner^=top] #map { top: 16px; }
+.corner[data-corner^=bottom] #map { bottom: 16px; }
+.corner[data-corner$=left] #map { left: 16px; }
+.corner[data-corner$=right] #map { right: 16px; }
+select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; }
+
 #panel {
   position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
   display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: hidden;

@@ -72,7 +72,7 @@ function createTray() {
   tray.setToolTip('Dragonwilds Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
-    { label: 'Click through to game', click: () => setLocked(!locked) },
+    { label: 'Play with overlay', click: () => setLocked(!locked) },
     { type: 'separator' },
     { label: 'Quit', click: quit },
   ]));
@@ -81,11 +81,15 @@ function createTray() {
 
 function show() {
   if (!win) return;
-  // Follow the player: open on whichever screen the mouse is on.
-  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+  moveToMouseScreen();
   setLocked(false);
   win.show();
   win.setAlwaysOnTop(true, 'screen-saver');
+}
+
+// Follow the player: open on whichever screen the mouse is on.
+function moveToMouseScreen() {
+  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
 }
 
 function hide() {
@@ -101,12 +105,17 @@ function toggle() {
 // Locked means the markers stay on screen but every click and key goes to the game.
 function setLocked(value) {
   if (!win) return;
-  if (value && !win.isVisible()) win.showInactive();
   locked = value;
   win.setIgnoreMouseEvents(value);
-  win.setFocusable(!value);
-  if (value) win.blur();
-  else {
+  if (value) {
+    // Hiding hands focus back to the game. Showing inactive then leaves it there.
+    if (win.isVisible()) win.hide();
+    else moveToMouseScreen();
+    win.setFocusable(false);
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+  } else {
+    win.setFocusable(true);
     // Changing focusable on Windows can put the window back in the taskbar.
     win.setSkipTaskbar(true);
     if (win.isVisible()) win.focus();
