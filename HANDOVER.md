@@ -153,6 +153,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public. After reading the policy section on companion apps (see Confirmed facts), they decided on 2026-12-26 not to contact Jagex, because the app won't make money. The order is: the owner tests 0.14.1 in the game, says to merge pull request 2, and then switches the repository to public themselves. Don't merge before they say so. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
+The repository has been public since 2026-12-26, and v0.14.1 is its first release. The assistant checked that the release page, the download and its SHA-256, and the app's own update code work with it. The owner decided to go public without contacting Jagex, because the app won't make money (see Confirmed facts for the policy). The app has no GitHub key and must never contain one, so updates stop being found if the repository goes private again. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen the .exe update itself for real. Starting 0.14.0 should offer 0.14.1.
+
+Everything here is now readable by anyone, so keep personal details out of code, notes, commits and pull requests. The owner merges, or tells the assistant to. Merging a higher version number sends it to everyone who uses the app, so test first.
 
 Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
