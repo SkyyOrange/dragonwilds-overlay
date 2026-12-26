@@ -27,6 +27,20 @@ jobs:
           APP_EXE: dist/win-unpacked/Dragonwilds Overlay.exe
           SHOTS: shots
         run: mkdir -p shots && npm run test:app
+      - name: Test that the single .exe takes over from an older one
+        shell: pwsh
+        run: |
+          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\with space"
+          $new = Copy-Item dist/DragonwildsOverlay-*.exe $folder -PassThru
+          $old = "$folder\DragonwildsOverlay-0.0.1.exe"
+          Set-Content $old 'old version'
+          Start-Process $new.FullName -ArgumentList "`"--replaces=$old`""
+          for ($i = 0; $i -lt 90 -and (Test-Path $old); $i++) { Start-Sleep 1 }
+          Get-Process 'Dragonwilds Overlay' -ErrorAction SilentlyContinue | Stop-Process -Force
+          if (Test-Path $old) { throw 'The old version is still there' }
+          if (-not (Test-Path $new.FullName)) { throw 'The new version is gone' }
+          "The old version was removed after $i seconds"
+          exit 0
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -36,3 +50,25 @@ jobs:
             mod/**
             shots/*.png
           if-no-files-found: warn
+
+  # Each new version number that reaches main becomes a release, which is where running copies look for updates.
+  release:
+    if: github.event_name == 'push'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: DragonwildsOverlay
+          path: built
+      - run: |
+          version=$(jq -r .version package.json)
+          if gh release view "v$version" > /dev/null 2>&1; then echo "v$version is already out"; exit 0; fi
+          gh release create "v$version" "built/dist/DragonwildsOverlay-$version.exe" --target "$GITHUB_SHA" --title "Dragonwilds Overlay $version" \
+            --notes "Download DragonwildsOverlay-$version.exe below and run it. It isn't signed, so Windows may show \"Windows protected your PC\". Choose More info, then Run anyway."

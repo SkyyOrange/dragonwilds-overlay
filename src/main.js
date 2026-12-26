@@ -6,6 +6,7 @@ const position = require('./position');
 const gamemap = require('./gamemap');
 const presence = require('./presence');
 const modinstall = require('./modinstall');
+const update = require('./update');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -49,7 +50,10 @@ function start() {
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   replaceTakenKeys();
-  checkMod();
+  const old = update.replaced(process.argv, process.env.PORTABLE_EXECUTABLE_FILE, app.getVersion());
+  if (old) update.removeOld(old);
+  // One question at a time.
+  checkMod().finally(() => { if (settings.updates) checkUpdate(); });
   if (away) globalShortcut.unregisterAll();
 }
 
@@ -179,6 +183,77 @@ async function installMod() {
   setMod({ busy: false, status: modinstall.check(game), message });
   tray.displayBalloon?.({ title: 'Dragonwilds Overlay', iconType: 'none', content: message });
 }
+
+// ---- New versions ------------------------------------------------------------
+let updateState = {}; // text, and version if there is a newer one, and busy
+let found = null; // the newer version, from update.js
+
+function setUpdate(change) {
+  updateState = { ...updateState, ...change };
+  win.webContents.send('update', updateState);
+}
+
+// asked: the player pressed the button, so always answer.
+async function checkUpdate(asked = false) {
+  setUpdate({ busy: true, text: 'Looking for a new version…' });
+  let text = '';
+  try {
+    const latest = await update.newest(net.fetch);
+    found = latest && update.isNewer(latest.version, app.getVersion()) ? latest : null;
+    text = found ? `Version ${found.version} is out.` : latest ? 'You have the newest version.' : 'No newer version has been published.';
+  } catch (e) {
+    console.warn('No answer about new versions:', e.message);
+    text = 'Couldn\'t look for a new version. Check your internet connection.';
+  }
+  setUpdate({ busy: false, text, version: found?.version });
+  if (found && !asked && settings.skipVersion !== found.version) await offerUpdate();
+}
+
+async function offerUpdate() {
+  const { version } = found;
+  const options = {
+    type: 'question', title: 'Dragonwilds Overlay', message: 'There\'s a new version out. Want to update?',
+    detail: `You have ${app.getVersion()}. The new one is ${version}. The overlay downloads it and restarts. Your settings stay.`,
+    buttons: ['Update', 'Later', 'Skip this version'], defaultId: 0, cancelId: 1, noLink: true,
+  };
+  const { response } = await (win.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  if (response === 0) await installUpdate();
+  else if (response === 2) saveSettings({ skipVersion: version });
+}
+
+async function installUpdate() {
+  if (!found || updateState.busy) return;
+  const self = process.env.PORTABLE_EXECUTABLE_FILE;
+  // Started from its source code, there's no .exe to replace.
+  if (!self) { shell.openExternal(update.PAGE); return; }
+  const say = (part) => {
+    const text = `Downloading version ${found.version}: ${Math.floor(part * 100)}%`;
+    if (text === updateState.text) return;
+    setUpdate({ busy: true, text });
+    tray.setToolTip(text);
+  };
+  say(0);
+  try {
+    const file = await update.download(net.fetch, found, path.dirname(self), say);
+    // Let the new one be the only one running.
+    app.releaseSingleInstanceLock();
+    await update.start(file, self);
+    quit();
+  } catch (e) {
+    console.error('Not updated:', e.message);
+    app.requestSingleInstanceLock();
+    const text = `The update didn't work, so you still have ${app.getVersion()}. Try again under Settings, or download it from the project's GitHub page.`;
+    setUpdate({ busy: false, text });
+    tray.setToolTip('Dragonwilds Overlay');
+    tray.displayBalloon?.({ title: 'Dragonwilds Overlay', iconType: 'none', content: text });
+  }
+}
+
+ipcMain.handle('update:action', async (_e, name) => {
+  if (updateState.busy) return;
+  if (name === 'check') await checkUpdate(true);
+  else if (name === 'install') await installUpdate();
+});
 
 function saveSettings(change) {
   settings = settingsFile.clean({ ...settings, ...change });
@@ -419,7 +494,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, keyNames: settingsFile.NAMES }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());

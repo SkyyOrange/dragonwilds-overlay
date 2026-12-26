@@ -25,6 +25,8 @@ const DEFAULTS = {
   // askMod: offer to install the game mod. gameFolder: only when picked by hand.
   askMod: true,
   gameFolder: '',
+  updates: true, // look for a new version at the start
+  skipVersion: '', // the one the player doesn't want
   enabled: [],
   views: {},
 };
@@ -94,6 +96,8 @@ function clean(s) {
     onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
     askMod: s.askMod !== false,
+    updates: s.updates !== false,
+    skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '',
     gameFolder: typeof s.gameFolder === 'string' ? s.gameFolder : '',
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,

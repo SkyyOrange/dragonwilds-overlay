@@ -771,6 +771,12 @@ function showMod({ status, busy, message }) {
   $('mod-find').hidden = busy || status !== 'nogame';
 }
 
+function showUpdate({ text = '', version, busy }) {
+  $('update-state').textContent = text;
+  $('update-install').hidden = busy || !version;
+  $('update-check').hidden = busy || !!version;
+}
+
 // The minimap only shows while playing, and here, where it can be moved and resized.
 // Not a modal dialog, because then the minimap couldn't be used.
 function openSettings() {
@@ -792,6 +798,8 @@ function closeSettings() {
 async function init() {
   let latestMod; // it can change while everything else is still loading
   overlay.onMod((value) => { latestMod = value; showMod(value); });
+  let latestUpdate;
+  overlay.onUpdate((value) => { latestUpdate = value; showUpdate(value); });
   const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
   settings = saved;
   visible = data.visible;
@@ -966,6 +974,11 @@ async function init() {
   $('open-settings').addEventListener('click', () => openSettings());
   for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
   showMod(latestMod ?? data.mod);
+  showUpdate(latestUpdate ?? data.update);
+  $('version').textContent = data.version;
+  for (const name of ['install', 'check']) $(`update-${name}`).addEventListener('click', () => overlay.updateAction(name));
+  $('updates').checked = settings.updates;
+  $('updates').addEventListener('change', (e) => overlay.setSettings({ updates: e.target.checked }));
   for (const name of ['install', 'remove', 'find']) $(`mod-${name}`).addEventListener('click', () => overlay.modAction(name));
   $('key-notice').hidden = !data.notice;
   $('key-notice').firstElementChild.textContent = data.notice;

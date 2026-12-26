@@ -131,6 +131,28 @@ test('the game mod is found, installed, updated and removed, and nothing else is
   assert.strictEqual(read('dwmapi.dll'), 'loader');
 });
 
+test('new versions are recognised, and only an older copy of the app is deleted', async () => {
+  const u = require('../../src/update');
+  assert.deepStrictEqual([['0.14.0', '0.13.9'], ['1.0.0', '0.99.99'], ['0.14.0', '0.14.0'], ['0.9.0', '0.14.0']].map(([a, b]) => u.isNewer(a, b)), [true, true, false, false]);
+  const asset = {
+    name: 'DragonwildsOverlay-0.15.0.exe', digest: `sha256:${'a'.repeat(64)}`,
+    browser_download_url: 'https://github.com/SkyyOrange/dragonwilds-overlay/releases/download/v0.15.0/DragonwildsOverlay-0.15.0.exe',
+  };
+  assert.strictEqual(u.parse({ assets: [{ name: 'notes.txt' }, asset] }).version, '0.15.0');
+  for (const wrong of [{ digest: null }, { browser_download_url: 'https://example.com/a.exe' }, { name: '../DragonwildsOverlay-0.15.0.exe' }]) {
+    assert.strictEqual(u.parse({ assets: [{ ...asset, ...wrong }] }), null);
+  }
+  assert.strictEqual(await u.newest(async () => new Response('', { status: 404 })), null);
+  await assert.rejects(u.newest(async () => new Response('', { status: 403 })), /403/);
+
+  const at = (name) => path.join(os.tmpdir(), name);
+  const self = at('DragonwildsOverlay-0.15.0.exe');
+  const old = (file) => u.replaced(['x', `--replaces=${file}`], self, '0.15.0');
+  assert.strictEqual(old(at('DragonwildsOverlay-0.14.0.exe')), at('DragonwildsOverlay-0.14.0.exe'));
+  for (const file of [self, at('DragonwildsOverlay-0.16.0.exe'), at('other.exe'), path.join(os.tmpdir(), 'sub', 'DragonwildsOverlay-0.14.0.exe')]) assert.strictEqual(old(file), null);
+  assert.strictEqual(u.replaced(['x'], self, '0.15.0'), null);
+});
+
 test('zip files with unsafe names are refused', () => {
   const { unzip } = require('../../src/unzip');
   assert.throws(() => unzip(zipOf({ '../out.txt': 'x' })), /Unsafe/);

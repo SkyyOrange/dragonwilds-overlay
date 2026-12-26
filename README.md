@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.13.2.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.14.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
 
@@ -17,6 +17,10 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is. The small target button on each row moves the overlay's map to the nearest one and pings them all. Under a quest's **Details**, each person and place can be found the same way.
 
 An internet connection is needed for the map picture. The marker locations are built in.
+
+### Updates
+
+When it starts, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. **Update** downloads it next to the .exe you have, checks that the download is complete, starts it and deletes the old one. Settings are kept. A shortcut to the old .exe has to be made again. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
 
 ### Two ways to view
 

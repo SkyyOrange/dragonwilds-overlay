@@ -17,7 +17,7 @@ let page;
 async function launch() {
   // There is no game here, so don't wait for it. One test below turns this on.
   const saved = path.join(profile, 'settings.json');
-  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false,"mode":"own"}');
+  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false,"updates":false,"mode":"own"}');
   const exe = process.env.APP_EXE;
   app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
@@ -354,7 +354,7 @@ test('the game mod is updated at the start, and can be removed and installed', a
   fs.mkdirSync(path.dirname(mod), { recursive: true });
   for (const f of ['RSDragonwilds.exe', 'dwmapi.dll', 'ue4ss/UE4SS.dll', 'ue4ss/Mods/DragonwildsOverlay/enabled.txt']) fs.writeFileSync(path.join(game, f), '');
   fs.writeFileSync(mod, '-- the copy from before versions');
-  fs.writeFileSync(path.join(other, 'settings.json'), JSON.stringify({ onlyInGame: false, askMod: false, gameFolder: game }));
+  fs.writeFileSync(path.join(other, 'settings.json'), JSON.stringify({ onlyInGame: false, updates: false, askMod: false, gameFolder: game }));
   const exe = process.env.APP_EXE;
   const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   try {
@@ -378,10 +378,58 @@ test('the game mod is updated at the start, and can be removed and installed', a
   } finally { await second.close(); }
 });
 
+test('a new version is offered, downloaded, checked and started', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const self = path.join(folder, 'DragonwildsOverlay-0.1.0.exe');
+  const file = path.join(folder, 'DragonwildsOverlay-99.0.0.exe');
+  // GitHub and Windows, replaced by what this test says.
+  await app.evaluate(({ net, app: a }, me) => {
+    const { createHash } = process.mainModule.require('node:crypto');
+    const child = process.mainModule.require('node:child_process');
+    const { EventEmitter } = process.mainModule.require('node:events');
+    const exe = Buffer.from('the new version');
+    process.env.PORTABLE_EXECUTABLE_FILE = me;
+    globalThis.damage = true;
+    net.fetch = async (url) => {
+      if (!url.startsWith('https://api.github.com/')) return new Response(exe);
+      const digest = `sha256:${createHash('sha256').update(globalThis.damage ? 'other' : exe).digest('hex')}`;
+      return Response.json({ assets: [{ name: 'DragonwildsOverlay-99.0.0.exe', digest, browser_download_url: 'https://github.com/SkyyOrange/dragonwilds-overlay/releases/download/v99.0.0/DragonwildsOverlay-99.0.0.exe' }] });
+    };
+    child.spawn = (...args) => {
+      globalThis.started = args.slice(0, 2);
+      const p = Object.assign(new EventEmitter(), { unref() {} });
+      setImmediate(() => p.emit('spawn'));
+      return p;
+    };
+    const quit = a.quit.bind(a);
+    a.quit = () => { globalThis.quitted = true; a.quit = quit; };
+  }, self);
+  const says = (text) => page.waitForFunction((t) => $('update-state').textContent.includes(t), text);
+  await page.click('#open-settings');
+  await page.click('#update-check');
+  await says('Version 99.0.0 is out.');
+  await page.locator('#update-install').scrollIntoViewIfNeeded();
+  await shot('update');
+  // A download that isn't what GitHub described is thrown away.
+  await page.click('#update-install');
+  await says('still have');
+  assert.deepStrictEqual(fs.readdirSync(folder), []);
+  assert.strictEqual(await app.evaluate(() => globalThis.started), undefined);
+  await app.evaluate(() => { globalThis.damage = false; });
+  await page.evaluate(() => overlay.updateAction('check'));
+  await page.click('#update-install');
+  for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.quitted)); i++) await page.waitForTimeout(100);
+  assert.deepStrictEqual(await app.evaluate(() => globalThis.started), [file, [`--replaces=${self}`]]);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'the new version');
+  // This app stays for the other tests.
+  await app.close();
+  await launch();
+});
+
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
   // A second copy with its own profile, while the first holds the shortcuts.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
-  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false,"mode":"own"}');
+  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false,"updates":false,"mode":"own"}');
   const exe = process.env.APP_EXE;
   const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   try {

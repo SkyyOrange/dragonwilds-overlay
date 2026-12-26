@@ -31,5 +31,7 @@ contextBridge.exposeInMainWorld('overlay', {
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
   modAction: (name) => ipcRenderer.invoke('mod:action', name),
   onMod: (fn) => ipcRenderer.on('mod', (_e, value) => fn(value)),
+  updateAction: (name) => ipcRenderer.invoke('update:action', name),
+  onUpdate: (fn) => ipcRenderer.on('update', (_e, value) => fn(value)),
   onLocked: (fn) => ipcRenderer.on('locked', (_e, value, tucked) => fn(value, tucked)),
 });
