@@ -22,6 +22,9 @@ const DEFAULTS = {
   pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
+  // askMod: offer to install the game mod. gameFolder: only when picked by hand.
+  askMod: true,
+  gameFolder: '',
   enabled: [],
   views: {},
 };
@@ -90,6 +93,8 @@ function clean(s) {
     follow: s.follow !== false,
     onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
+    askMod: s.askMod !== false,
+    gameFolder: typeof s.gameFolder === 'string' ? s.gameFolder : '',
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,
   };

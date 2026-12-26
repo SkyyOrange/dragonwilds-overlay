@@ -4,6 +4,7 @@ const QUIET = 120000; // ms the game may be open without word from the mod befor
 
 let windows; // the Windows functions, loaded on first use
 let game = null; // the game's window, once it has been in front
+let gameFolder = null; // where its program is
 
 function load() {
   const koffi = require('koffi');
@@ -28,21 +29,26 @@ function programOf(pid) {
   const size = [name.length];
   const ok = windows.path(handle, 0, name, size);
   windows.close(handle);
-  return ok ? Buffer.from(name.buffer, 0, size[0] * 2).toString('utf16le').split('\\').pop() : '';
+  return ok ? Buffer.from(name.buffer, 0, size[0] * 2).toString('utf16le') : '';
 }
 
-// What is in front: { program, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen }. Null where this can't be told.
+// What is in front: { program, folder: the game's, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen }. Null where this can't be told.
 function look() {
   if (process.platform !== 'win32') return null;
   windows ??= load();
   const front = windows.front();
   const pid = [0];
   if (Number(front)) windows.owner(front, pid);
-  const program = pid[0] ? programOf(pid[0]) : '';
-  if (GAME.test(program)) game = front;
+  const file = pid[0] ? programOf(pid[0]) : '';
+  const program = file.split('\\').pop();
+  if (GAME.test(program)) {
+    game = front;
+    gameFolder = file.slice(0, -program.length - 1);
+  }
   const open = game !== null && windows.exists(game) && !windows.minimised(game);
   return {
     program,
+    folder: gameFolder,
     known: game !== null,
     front: GAME.test(program) ? 'game' : pid[0] === process.pid ? 'self' : 'other',
     open,

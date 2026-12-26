@@ -4,11 +4,13 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.11.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.12.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Press **Alt+L** for the list and **Alt+M** to show or hide everything.
 
    The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. To always show it, turn off **Only show while I'm in the game** under Settings.
+
+   The first time, it offers to install the optional [game mod](mod/README.md) for you.
 
 4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is. The small target button on each row moves the overlay's map to the nearest one and pings them all. Under a quest's **Details**, each person and place can be found the same way.
 

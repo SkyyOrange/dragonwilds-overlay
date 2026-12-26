@@ -341,6 +341,37 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   assert.strictEqual(read().length, 2);
 });
 
+test('the game mod is updated at the start, and can be removed and installed', async () => {
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const game = path.join(other, 'RSDragonwilds', 'Binaries', 'Win64');
+  const mod = path.join(game, 'ue4ss', 'Mods', 'DragonwildsOverlay', 'Scripts', 'main.lua');
+  fs.mkdirSync(path.dirname(mod), { recursive: true });
+  for (const f of ['RSDragonwilds.exe', 'dwmapi.dll', 'ue4ss/UE4SS.dll', 'ue4ss/Mods/DragonwildsOverlay/enabled.txt']) fs.writeFileSync(path.join(game, f), '');
+  fs.writeFileSync(mod, '-- the copy from before versions');
+  fs.writeFileSync(path.join(other, 'settings.json'), JSON.stringify({ onlyInGame: false, askMod: false, gameFolder: game }));
+  const exe = process.env.APP_EXE;
+  const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
+  try {
+    const w = await second.firstWindow();
+    await w.waitForSelector('body[data-ready]');
+    const says = (text) => w.waitForFunction((t) => document.getElementById('mod-state').textContent.includes(t), text, { timeout: 60000 });
+    await says('updated');
+    assert.match(fs.readFileSync(mod, 'utf8'), /^-- Version \d+/);
+    await w.click('#open-settings');
+    await w.click('#mod-remove');
+    await says('Not installed');
+    assert.ok(!fs.existsSync(mod));
+    // From nothing, with the real download.
+    fs.rmSync(path.join(game, 'ue4ss'), { recursive: true });
+    fs.rmSync(path.join(game, 'dwmapi.dll'));
+    if (shots) await w.screenshot({ path: path.join(shots, 'mod.png') });
+    await w.click('#mod-install');
+    await says('up to date');
+    assert.ok(fs.statSync(path.join(game, 'ue4ss', 'UE4SS.dll')).size > 1e6);
+    assert.ok(fs.existsSync(path.join(game, 'dwmapi.dll')) && fs.existsSync(mod));
+  } finally { await second.close(); }
+});
+
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
   // A second copy with its own profile, while the first holds the shortcuts.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));

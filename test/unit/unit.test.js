@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const Align = require('../../src/align');
 const settings = require('../../src/settings');
 
@@ -44,6 +46,83 @@ test('settings round-trip, and damaged or odd files fall back safely', () => {
 test('only shortcuts that type something stop for a text box', () => {
   assert.deepStrictEqual(['J', 'Shift+J', 'num5', '`', 'Home', 'Alt+J', 'Ctrl+Shift+J', 'F8', 'Shift+F8'].map(settings.types),
     [true, true, true, true, true, false, false, false, false]);
+});
+
+// Makes a small zip file.
+function zipOf(files) {
+  const parts = [];
+  const list = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const packed = zlib.deflateRawSync(Buffer.from(text));
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(packed.length, 20);
+    entry.writeUInt32LE(text.length, 24);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(at, 42);
+    parts.push(head, Buffer.from(name), packed);
+    list.push(entry, Buffer.from(name));
+    at += 30 + name.length + packed.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, ...list, end]);
+}
+
+test('the game mod is found, installed, updated and removed, and nothing else is touched', async () => {
+  const m = require('../../src/modinstall');
+  const steam = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-steam-'));
+  const second = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-games-'));
+  assert.strictEqual(await m.findGame([], steam), null);
+  fs.mkdirSync(path.join(steam, 'steamapps'));
+  fs.writeFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"{"1"{"path" "${second.replaceAll('\\', '\\\\')}"}}`);
+  const game = path.join(second, 'steamapps', 'common', 'RSDragonwilds', 'RSDragonwilds', 'Binaries', 'Win64');
+  fs.mkdirSync(game, { recursive: true });
+  fs.writeFileSync(path.join(game, 'RSDragonwilds-Win64-Shipping.exe'), '');
+  assert.strictEqual(await m.findGame([], steam), game);
+  assert.strictEqual(await m.findGame([path.join(second, 'steamapps', 'common', 'RSDragonwilds')], null), game);
+  assert.strictEqual(m.check(game), 'missing');
+
+  const zip = zipOf({ 'dwmapi.dll': 'loader', 'ue4ss/UE4SS.dll': 'dll', 'ue4ss/Mods/mods.txt': 'CheatManagerEnablerMod : 1\nConsoleEnablerMod : 1\nBPModLoaderMod : 1\n' });
+  const sha = crypto.createHash('sha256').update(zip).digest('hex');
+  const read = (...p) => fs.readFileSync(path.join(game, ...p), 'utf8');
+  await assert.rejects(m.install(game, async () => zip), /isn't the expected file/);
+  assert.deepStrictEqual(fs.readdirSync(game), ['RSDragonwilds-Win64-Shipping.exe'], 'a wrong download changes nothing');
+  assert.strictEqual(await m.install(game, async () => zip, sha), true);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('ue4ss', 'Mods', 'mods.txt'), 'CheatManagerEnablerMod : 0\nConsoleEnablerMod : 0\nBPModLoaderMod : 1\n');
+
+  // An older mod is replaced without downloading anything or changing the loader's settings.
+  const lua = path.join(game, 'ue4ss', 'Mods', 'DragonwildsOverlay', 'Scripts', 'main.lua');
+  fs.writeFileSync(lua, '-- before versions');
+  fs.writeFileSync(path.join(game, 'ue4ss', 'Mods', 'mods.txt'), 'mine');
+  assert.strictEqual(m.check(game), 'old');
+  assert.strictEqual(await m.install(game, () => assert.fail('no download needed')), false);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('ue4ss', 'Mods', 'mods.txt'), 'mine');
+
+  m.remove(game);
+  assert.strictEqual(m.check(game), 'missing');
+  assert.ok(!fs.existsSync(path.join(game, 'ue4ss', 'Mods', 'DragonwildsOverlay')));
+  assert.strictEqual(read('dwmapi.dll'), 'loader', 'other mods may need it');
+
+  // Someone else's dwmapi.dll stays.
+  fs.rmSync(path.join(game, 'ue4ss'), { recursive: true });
+  await assert.rejects(m.install(game, async () => zip, sha), /Another mod loader/);
+  assert.strictEqual(read('dwmapi.dll'), 'loader');
+});
+
+test('zip files with unsafe names are refused', () => {
+  const { unzip } = require('../../src/unzip');
+  assert.throws(() => unzip(zipOf({ '../out.txt': 'x' })), /Unsafe/);
+  assert.throws(() => unzip(Buffer.from('nope')), /Not a zip/);
 });
 
 test('wiki parsing', async () => {

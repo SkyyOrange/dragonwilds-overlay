@@ -23,5 +23,7 @@ contextBridge.exposeInMainWorld('overlay', {
   openWiki: (page) => ipcRenderer.invoke('wiki:open', page),
   mouseThrough: (value) => ipcRenderer.invoke('mouse:through', value),
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
+  modAction: (name) => ipcRenderer.invoke('mod:action', name),
+  onMod: (fn) => ipcRenderer.on('mod', (_e, value) => fn(value)),
   onLocked: (fn) => ipcRenderer.on('locked', (_e, value) => fn(value)),
 });

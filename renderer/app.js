@@ -708,6 +708,21 @@ function captureKey(button, name) {
   button.addEventListener('blur', cancel);
 }
 
+const MOD_STATES = {
+  checking: 'Looking for the game…',
+  nogame: 'The game wasn\'t found. Start it once with the overlay open, or choose its folder.',
+  missing: 'Not installed. It lets the minimap follow you and puts the markers on the game\'s own map. Installing also downloads UE4SS, a free mod loader.',
+  old: 'An older version is installed.',
+  ready: 'Installed and up to date.',
+};
+function showMod({ status, busy, message }) {
+  $('mod-state').textContent = [message, busy && message ? '' : MOD_STATES[status]].filter(Boolean).join(' ');
+  $('mod-install').textContent = status === 'old' ? 'Update' : 'Install';
+  $('mod-install').hidden = busy || !['missing', 'old'].includes(status);
+  $('mod-remove').hidden = busy || !['ready', 'old'].includes(status);
+  $('mod-find').hidden = busy || status !== 'nogame';
+}
+
 // The minimap only shows while playing, and here, where it can be moved and resized.
 // Not a modal dialog, because then the minimap couldn't be used.
 function openSettings() {
@@ -727,6 +742,8 @@ function closeSettings() {
 
 // ---- Start ---------------------------------------------------------------
 async function init() {
+  let latestMod; // it can change while everything else is still loading
+  overlay.onMod((value) => { latestMod = value; showMod(value); });
   const [data, saved] = await Promise.all([overlay.getData(), overlay.getSettings()]);
   settings = saved;
   visible = data.visible;
@@ -899,6 +916,8 @@ async function init() {
   $('quit').addEventListener('click', () => overlay.quit());
   $('open-settings').addEventListener('click', () => openSettings());
   for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
+  showMod(latestMod ?? data.mod);
+  for (const name of ['install', 'remove', 'find']) $(`mod-${name}`).addEventListener('click', () => overlay.modAction(name));
   $('key-notice').hidden = !data.notice;
   $('key-notice').firstElementChild.textContent = data.notice;
   $('key-notice').lastElementChild.addEventListener('click', () => { $('key-notice').hidden = true; });

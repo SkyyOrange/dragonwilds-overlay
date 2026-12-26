@@ -1,10 +1,11 @@
-const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell } = require('electron');
+const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, dialog, net, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
 const position = require('./position');
 const gamemap = require('./gamemap');
 const presence = require('./presence');
+const modinstall = require('./modinstall');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -43,6 +44,7 @@ function start() {
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   replaceTakenKeys();
+  checkMod();
   if (away) globalShortcut.unregisterAll();
 }
 
@@ -108,6 +110,96 @@ function createTray() {
   tray.on('click', toggle);
 }
 
+// ---- The game mod ---------------------------------------------------------
+let modState = { status: 'checking' }; // status: checking, nogame, missing, old, ready. Also game, busy, message.
+
+let triedFolder = null; // the running game's folder, once looked at
+
+function setMod(change) {
+  modState = { ...modState, ...change };
+  win.webContents.send('mod', modState);
+}
+
+async function download(url) {
+  try {
+    const res = await net.fetch(url, { headers: { 'User-Agent': 'dragonwilds-map-overlay' }, signal: AbortSignal.timeout(120000) });
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    console.error('Mod loader not downloaded:', e.message);
+    throw new Error('The mod loader couldn\'t be downloaded. Check your internet connection, then try again under Settings.');
+  }
+}
+
+// Looks for the game and its mod. An older copy of the mod is replaced, and a missing one is offered.
+async function checkMod() {
+  setMod({ busy: true });
+  const game = await modinstall.findGame([settings.gameFolder, seen?.folder]);
+  const status = game ? modinstall.check(game) : 'nogame';
+  setMod({ game, status, busy: false });
+  if (status === 'old') await installMod();
+  else if (status === 'missing' && settings.askMod) await offerMod();
+}
+
+async function offerMod() {
+  setMod({ busy: true });
+  const options = {
+    type: 'question', title: 'Dragonwilds Overlay', message: 'Install the game mod?',
+    detail: 'It lets the minimap follow you and puts the markers on the game\'s own map. The overlay works without it.\n\n'
+      + 'This downloads UE4SS, a free mod loader made by other people (9 MB, from GitHub), and puts it and the mod in the game\'s folder. '
+      + 'You can remove the mod under Settings.\n\nThe game\'s makers don\'t allow unfair advantages in multiplayer, so consider removing it before joining other people\'s servers.',
+    buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, noLink: true, checkboxLabel: 'Don\'t ask again',
+  };
+  // Over our own window if it's showing, because that covers everything else.
+  const { response, checkboxChecked } = await (win.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  setMod({ busy: false });
+  if (response === 0) await installMod();
+  else if (checkboxChecked) saveSettings({ askMod: false });
+}
+
+async function installMod() {
+  const { game, status } = modState;
+  if (!game || modState.busy) return;
+  setMod({ busy: true, message: status === 'missing' ? 'Installing…' : '' });
+  let message;
+  try {
+    await modinstall.install(game, download);
+    message = `The game mod is ${status === 'old' ? 'updated' : 'installed'}. If the game is open, restart it.`;
+    saveSettings({ askMod: true });
+  } catch (e) {
+    console.error('Mod not installed:', e.message);
+    message = /^E(PERM|ACCES|BUSY)$/.test(e.code) ? 'Windows didn\'t allow changes to the game\'s folder. Close the game and try again under Settings.'
+      : `The game mod couldn't be installed. ${e.message}`;
+  }
+  setMod({ busy: false, status: modinstall.check(game), message });
+  tray.displayBalloon?.({ title: 'Dragonwilds Overlay', iconType: 'none', content: message });
+}
+
+function saveSettings(change) {
+  settings = settingsFile.clean({ ...settings, ...change });
+  settingsFile.save(settingsPath, settings);
+}
+
+ipcMain.handle('mod:action', async (_e, name) => {
+  if (modState.busy) return;
+  if (name === 'install') await installMod();
+  else if (name === 'remove' && modState.game) {
+    try {
+      modinstall.remove(modState.game);
+      saveSettings({ askMod: false });
+      setMod({ status: modinstall.check(modState.game), message: 'The mod is removed. If the game is open, restart it.' });
+    } catch { setMod({ message: 'Windows didn\'t allow the mod to be removed. Close the game and try again.' }); }
+  } else if (name === 'find') {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: 'Choose the RSDragonwilds folder', properties: ['openDirectory'] });
+    if (!filePaths[0]) return;
+    const game = await modinstall.findGame([filePaths[0]], null);
+    if (!game) { setMod({ message: 'The game isn\'t in that folder. In Steam, right-click the game, then Manage, Browse local files, to see where it is.' }); return; }
+    saveSettings({ gameFolder: game });
+    setMod({ game, status: modinstall.check(game), message: '' });
+    if (modState.status === 'old') await installMod();
+  }
+});
+
 // Hides everything while the player isn't in the game, and puts it back afterwards.
 function watchGame() {
   const isPresent = presence.create();
@@ -115,6 +207,11 @@ function watchGame() {
   setInterval(() => {
     if (quitting) return;
     let present = true;
+    // The running game shows where it is, if it wasn't found before.
+    if (!modState.game && !modState.busy && seen?.folder && seen.folder !== triedFolder) {
+      triedFolder = seen.folder;
+      checkMod();
+    }
     if (settings.onlyInGame) {
       // If Windows can't be asked, showing too much is better than never showing.
       try { seen = presence.look(); present = isPresent(seen, mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
@@ -280,7 +377,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, keyNames: settingsFile.NAMES }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
