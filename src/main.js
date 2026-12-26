@@ -15,6 +15,7 @@ let tray;
 let settings;
 let settingsPath;
 let locked = false;
+let switches = 0; // how often locked was set, to recognise mouse messages sent before the last time
 let tucked = false; // hidden, except for the Open button on the game's map. Always locked as well.
 let mapOpen = false; // the game's map is on screen
 let onMap = false; // the overlay was opened over the game's map, so it closes with it
@@ -358,7 +359,7 @@ function setLocked(value, { tuck = false, focus = true } = {}) {
     win.setSkipTaskbar(true);
     if (focus && win.isVisible()) win.focus();
   }
-  win.webContents.send('locked', value, tuck);
+  win.webContents.send('locked', value, tuck, ++switches);
 }
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
@@ -461,7 +462,10 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 });
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.
-ipcMain.handle('mouse:through', (_e, value) => {
+ipcMain.handle('mouse:through', (_e, value, after) => {
+  // Decided before the window heard about the last change, so it no longer holds. Obeying it would
+  // leave the two sides disagreeing, and the overlay deaf to the mouse.
+  if (after !== switches) return;
   // While playing, only the Open button does, and only on the game's map.
   if (!locked || mapOpen) win.setIgnoreMouseEvents(value === true, { forward: true });
 });

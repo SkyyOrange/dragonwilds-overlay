@@ -328,6 +328,7 @@ function setMode(mode, keep = true) {
 // ---- Mouse ---------------------------------------------------------------
 // Over the game's map, everything except our own controls lets the mouse through to the game.
 let through = false;
+let mouseAt = null;
 let peeking = false; // only the recipe window is open, over the game
 let holding = false; // a button went down on one of our controls
 
@@ -346,7 +347,7 @@ function checkMouse(x, y) {
     || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #pins, #recipes');
   if (!holding) setThrough(!ours);
 }
-addEventListener('mousemove', (e) => checkMouse(e.clientX, e.clientY), true);
+addEventListener('mousemove', (e) => { mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
 addEventListener('pointerdown', () => { holding = true; }, true);
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
 
@@ -983,6 +984,8 @@ async function init() {
     // Nothing of ours can be clicked while playing, so leave nothing open that needs closing.
     else { endPing(); closeSettings(); if (recipes.shown) { recipes.show(false); $('recipes-toggle').setAttribute('aria-pressed', false); } }
     if (value) document.activeElement?.blur();
+    // Hide and Open share a place, so the mouse may already be on the other one.
+    if (mouseAt) checkMouse(...mouseAt);
   });
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;

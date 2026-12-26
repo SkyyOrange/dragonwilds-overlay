@@ -786,6 +786,33 @@ test('opens and closes with the game\'s map, and once hidden leaves a button the
   await page.click('#reopen');
   await page.waitForSelector('body:not(.locked)');
   assert.deepStrictEqual(await seenNow(), { panel: true, button: false });
+  // Clicking fast: the mouse moves on before the answer to the last click is back.
+  const agree = async () => {
+    await page.waitForTimeout(300);
+    assert.strictEqual(await app.evaluate(() => globalThis.ignoring), await page.evaluate(() => through), 'both sides know who has the mouse');
+  };
+  for (let i = 0; i < 6; i++) {
+    await page.evaluate((hide) => {
+      setThrough(false); // on the button
+      $(hide ? 'hide' : 'reopen').click();
+      setThrough(true); // and off it
+    }, i % 2 === 0);
+    await page.waitForSelector(i % 2 ? 'body:not(.locked)' : 'body.tucked');
+    await agree();
+  }
+  // With the mouse kept still, Open is where Hide was and takes the next click.
+  // The test computer's own pointer is elsewhere and would join in, so every look at the mouse finds it here.
+  const hideBox = await page.locator('#hide').boundingBox();
+  const still = [hideBox.x + hideBox.width / 2, hideBox.y + hideBox.height / 2];
+  await page.evaluate(([x, y]) => { const real = checkMouse; window.putBack = () => { checkMouse = real; }; checkMouse = () => real(x, y); mouseAt = [x, y]; }, still);
+  await page.mouse.click(...still);
+  await page.waitForSelector('body.tucked');
+  await agree();
+  assert.strictEqual(await page.evaluate(() => through), false);
+  await page.mouse.click(...still);
+  await page.waitForSelector('body:not(.locked)');
+  await agree();
+  await page.evaluate(() => putBack());
   // The shortcut does the same as the two buttons.
   await app.evaluate(({ globalShortcut }) => {
     const real = globalShortcut.register.bind(globalShortcut);

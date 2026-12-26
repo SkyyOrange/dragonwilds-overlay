@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// Which change of locked the page last heard about, counted from before the page itself has started.
+let switches = 0;
+ipcRenderer.on('locked', (_e, _value, _tucked, count) => { switches = count; });
+
 contextBridge.exposeInMainWorld('overlay', {
   getData: () => ipcRenderer.invoke('data:get'),
   getMapIndex: () => ipcRenderer.invoke('data:map-index'),
@@ -23,7 +27,7 @@ contextBridge.exposeInMainWorld('overlay', {
   lock: () => ipcRenderer.invoke('overlay:lock'),
   quit: () => ipcRenderer.invoke('overlay:quit'),
   openWiki: (page) => ipcRenderer.invoke('wiki:open', page),
-  mouseThrough: (value) => ipcRenderer.invoke('mouse:through', value),
+  mouseThrough: (value) => ipcRenderer.invoke('mouse:through', value, switches),
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
   modAction: (name) => ipcRenderer.invoke('mod:action', name),
   onMod: (fn) => ipcRenderer.on('mod', (_e, value) => fn(value)),
