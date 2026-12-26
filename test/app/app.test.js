@@ -68,6 +68,26 @@ test('ticking an entry draws it and hovering names it', async () => {
   assert.match(await page.textContent('.leaflet-tooltip'), /Garou King/);
 });
 
+test('ticking something far down the list leaves the panel whole', async () => {
+  await page.fill('#search', '');
+  await page.click('#tabs button:has-text("Resources")');
+  await page.evaluate(() => { $('list').scrollTop = 1e6; });
+  const at = () => page.evaluate(() => [$('panel').scrollTop, $('list').scrollTop, document.scrollingElement.scrollTop, Math.round($('panel').getBoundingClientRect().bottom - $('quit').closest('footer').getBoundingClientRect().bottom)]);
+  const before = await at();
+  const row = page.locator('.row', { hasText: 'Textile Salvage' });
+  for (let i = 0; i < 2; i++) { // on and off again
+    const box = await row.boundingBox();
+    await page.mouse.click(box.x + 80, box.y + box.height / 2);
+    await page.waitForTimeout(100);
+    assert.deepStrictEqual(await at(), before);
+  }
+  // The same with the keyboard, which moves to a row that is out of sight.
+  await page.evaluate(() => { document.activeElement.blur(); $('list').scrollTop = 0; [...document.querySelectorAll('.row input')].at(-1).focus(); });
+  assert.deepStrictEqual((await at()).filter((_n, i) => i !== 1), before.filter((_n, i) => i !== 1));
+  assert.ok((await at())[1] > 0, 'the list itself moves to it');
+  assert.deepStrictEqual(before.filter((_n, i) => i !== 1), [0, 0, 0]);
+});
+
 test('quest details show where to start and zoom to its places', async () => {
   await page.fill('#search', "cook's assistant");
   await page.click('.more');

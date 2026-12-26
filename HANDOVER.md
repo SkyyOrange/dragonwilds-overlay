@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.14.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.14.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -76,6 +76,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - That notification was headed "Electron", because the build left the .exe's details unedited (`signAndEditExecutable: false`). 0.13.2 takes that setting out, and the Windows test checks the name.
 - The Jagex notice in the app and README matches section 8.1 of the Fan Content Policy (checked 2026-12-26).
 - **Section 6.1.3 of that policy excludes companion, guide and other gameplay-support apps that use Jagex's property. Section 4.1.6 allows mods and plugins** (read through a summary on 2026-12-26). The policy says Jagex usually contacts people first and asks them to stop. This app is partly both kinds, so sharing it publicly carries a risk.
+- The owner's photo of 2026-12-26 showed the list ending partway down the panel, with nothing below its bottom row. Clicking a row far down the list caused it: the row's hidden tick box was placed relative to the panel, not the row, so the browser scrolled the whole panel to show it. Fixed in 0.14.1 (`.row` in `renderer/style.css`), with a test. It could happen in every version with the list.
 - UE4SS 4.0.0's zip has `dwmapi.dll` and `ue4ss\` at its top, with an MIT licence inside. The owner's game is in Steam's `steamapps\common\RSDragonwilds\RSDragonwilds\Binaries\Win64`, and Steam's number for the game is 1374490.
 - Alt+R was already taken on the owner's PC. Web pages say both AMD's Radeon software and NVIDIA's overlay use it. Which one the owner has isn't known.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
@@ -152,6 +153,6 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public. After reading the policy section on companion apps (see Confirmed facts), they decided on 2026-12-26 not to contact Jagex, because the app won't make money. The order is: the owner tests 0.14.0 in the game, says to merge pull request 2, and then switches the repository to public themselves. Don't merge before they say so. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
+**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public. After reading the policy section on companion apps (see Confirmed facts), they decided on 2026-12-26 not to contact Jagex, because the app won't make money. The order is: the owner tests 0.14.1 in the game, says to merge pull request 2, and then switches the repository to public themselves. Don't merge before they say so. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
 
 Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.

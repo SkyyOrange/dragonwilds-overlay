@@ -66,7 +66,7 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 
 #panel {
   position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
-  display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: hidden;
+  display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
 .search { padding: 12px 12px 8px; }
 input[type=search] {
@@ -94,7 +94,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 #list h3 { font-size: 13px; font-weight: 600; color: var(--gold); margin: 12px 6px 4px; }
 #list p.empty { color: var(--dim); margin: 16px 6px; }
 
-.row { display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+/* Positioned, so the hidden tick box stays in its row. Otherwise it sticks out of the panel, and clicking a row
+   far down the list scrolls the whole panel to it. */
+.row { position: relative; display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
 .row:hover { background: var(--raised); }
 .row input { position: absolute; opacity: 0; }
 .row:has(input:focus-visible) { outline: 2px solid var(--gold); }
