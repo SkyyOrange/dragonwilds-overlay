@@ -203,10 +203,26 @@ function swatch(entry) {
   return svg;
 }
 
+// Moves the map to it and pings it, like Map in the recipe window.
+function findButton(entry) {
+  const b = el('button', { className: 'find', title: 'Find on the map' });
+  b.setAttribute('aria-label', `Find ${entry.name} on the map`);
+  b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5"/><circle class="dot" cx="10" cy="10" r="1.6"/><path d="M10 1v5M10 14v5M1 10h5M14 10h5"/></svg>';
+  b.addEventListener('click', (e) => {
+    e.preventDefault(); // it sits inside the row's tick box label
+    // Searching for a person finds their quest, so go to that person.
+    const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+    const named = words.length ? entry.points.filter((p) => words.every((w) => p[2]?.toLowerCase().includes(w))) : [];
+    startPing(entry, { among: named });
+  });
+  return b;
+}
+
 function row(entry) {
   const box = el('input', { type: 'checkbox', checked: active.has(entry.id), disabled: !entry.points.length });
   const count = el('span', { className: 'count', textContent: entry.points.length || 'not mapped' });
   const label = el('label', { className: 'row' }, box, swatch(entry), el('span', { className: 'name', textContent: entry.name }), count);
+  if (entry.points.length) label.append(findButton(entry));
   const paint = () => label.style.setProperty('--c', active.get(entry.id)?.color ?? 'transparent');
   paint();
   box.addEventListener('change', () => {
@@ -232,17 +248,16 @@ function row(entry) {
     const about = el('div', { className: 'about' });
     if (entry.start) about.append(el('p', {}, el('b', { textContent: 'Start: ' }), entry.start));
     if (entry.needs) about.append(el('p', {}, el('b', { textContent: 'Needs: ' }), entry.needs));
-    const links = el('div');
-    if (entry.points.length) {
-      const go = el('button', { className: 'link', textContent: 'Show on map' });
-      go.addEventListener('click', () => {
-        enable(entry);
-        saveEnabled();
-        map.fitBounds(L.latLngBounds(entry.points.map((p) => [p[1], p[0]])), { paddingTopLeft: [380, 90], paddingBottomRight: [60, 60], maxZoom: 4 });
-        renderList();
-      });
-      links.append(go);
+    const spots = new Map(); // person or place -> points
+    for (const p of entry.points) spots.set(p[2] || entry.name, [...(spots.get(p[2] || entry.name) ?? []), p]);
+    if (spots.size) {
+      about.append(el('p', {}, el('b', { textContent: 'People and places' })), el('div', { className: 'spots' }, ...[...spots].map(([name, points]) => {
+        const go = el('button', { className: 'link', textContent: name, title: 'Find on the map' });
+        go.addEventListener('click', () => startPing(entry, { among: points }));
+        return go;
+      })));
     }
+    const links = el('div');
     const wiki = el('button', { className: 'link', textContent: 'Wiki guide' });
     wiki.addEventListener('click', () => overlay.openWiki(entry.page));
     links.append(wiki);
@@ -371,8 +386,7 @@ function showPlayer(where) {
 // Moves our own map to the nearest one and pings every location, without changing what is ticked in the list.
 const NEARBY = 15000; // game units that count as the same place
 const MOST_PINGS = 60; // rings are drawn one by one, so only the closest get one
-let backToRecipe = null; // reopens the recipe window where it was
-let ping = null; // { entry, layers, back, seen }
+let ping = null; // { entry, points, layers, back, seen, done }
 
 const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const nearest = (points, to) => points.reduce((best, p) => (apart(p, to) < apart(best, to) ? p : best));
@@ -387,37 +401,41 @@ function busiest(points) {
   return [...cells.values()].reduce((a, b) => (b.length > a.length ? b : a))[0];
 }
 
-function startPing(entry) {
+// among: the points meant, if not all of them, such as one person in a quest. done: what to do after Done.
+function startPing(entry, { among = [], done } = {}) {
   const back = ping ? ping.back : settings.mode;
   endPing(false);
   if (settings.mode !== 'own') setMode('own', false);
   refit(map);
   const from = playerAt ? [playerAt.x, playerAt.y] : null;
-  const first = from ? nearest(entry.points, from) : busiest(entry.points);
+  const points = among.length ? among : entry.points;
+  const first = from ? nearest(points, from) : busiest(points);
   const at = (p) => [p[1], p[0]];
-  const marks = active.has(entry.id) ? [] : entry.points.map((p) => {
+  const marks = active.has(entry.id) ? [] : points.map((p) => {
     const mark = new Mark(at(p), { renderer: canvas, radius: markRadius(), color: PALETTE[0], group: entry.group, icon: entry.icon });
     return mark.bindTooltip(() => tooltip(entry, p), { sticky: true, direction: 'top', offset: [0, -8] });
   });
-  const rings = [...entry.points].sort((a, b) => apart(a, first) - apart(b, first)).slice(0, MOST_PINGS)
+  const rings = [...points].sort((a, b) => apart(a, first) - apart(b, first)).slice(0, MOST_PINGS)
     .map((p) => L.marker(at(p), { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ping', iconSize: [30, 30] }) }));
-  ping = { entry, back, seen: [], layers: L.layerGroup([...marks, ...rings]).addTo(map), marks };
-  const count = entry.points.length;
-  $('ping-text').textContent = count === 1 ? entry.name
-    : `${entry.name}: ${count} on the map. ${from ? 'This is the nearest to you.' : 'This is where most of them are.'}`;
+  ping = { entry, points, back, done, seen: [], layers: L.layerGroup([...marks, ...rings]).addTo(map), marks };
   $('ping-keep').hidden = active.has(entry.id);
   $('ping').hidden = false;
-  goTo(first);
+  const chosen = among.length || entry.group === 'quests' || points.length === 1;
+  goTo(first, chosen ? '' : from ? 'This is the nearest to you.' : 'This is where most of them are.');
 }
 
-function goTo(point) {
-  const near = ping.entry.points.filter((p) => apart(p, point) < NEARBY);
+function goTo(point, note = '') {
+  const { entry, points } = ping;
+  const count = points.length;
+  const who = point[2] && point[2] !== entry.name ? `${point[2]} (${entry.name})` : entry.name;
+  $('ping-text').textContent = [count > 1 ? `${who}: ${count} on the map.` : who, note].filter(Boolean).join(' ');
+  const near = points.filter((p) => apart(p, point) < NEARBY);
   ping.seen.push(point);
-  map.fitBounds(L.latLngBounds(near.map((p) => [p[1], p[0]])), { maxZoom: 3, animate: false, paddingTopLeft: [382, 90], paddingBottomRight: [40, 100] });
+  map.fitBounds(L.latLngBounds(near.map((p) => [p[1], p[0]])), { maxZoom: points.length < entry.points.length ? 4 : 3, animate: false, paddingTopLeft: [382, 90], paddingBottomRight: [40, 100] });
   $('ping-next').hidden = !unseen().length;
 }
 
-const unseen = () => ping.entry.points.filter((p) => ping.seen.every((s) => apart(p, s) >= NEARBY));
+const unseen = () => ping.points.filter((p) => ping.seen.every((s) => apart(p, s) >= NEARBY));
 
 // restore: go back to the map that was in use before.
 function endPing(restore = true) {
@@ -431,7 +449,6 @@ function endPing(restore = true) {
 }
 
 $('ping-next').addEventListener('click', () => {
-  $('ping-text').textContent = `${ping.entry.name}: ${ping.entry.points.length} on the map.`;
   goTo(nearest(unseen(), ping.seen.at(-1)));
 });
 $('ping-keep').addEventListener('click', () => {
@@ -441,7 +458,7 @@ $('ping-keep').addEventListener('click', () => {
   saveEnabled();
   renderList();
 });
-const donePinging = () => { endPing(); backToRecipe(); };
+const donePinging = () => { const { done } = ping; endPing(); done?.(); };
 $('ping-done').addEventListener('click', donePinging);
 
 // ---- Letting the game draw the markers -----------------------------------------
@@ -765,8 +782,7 @@ async function init() {
         const alone = peeking;
         if (alone) await overlay.show();
         showRecipes(false);
-        startPing(entry);
-        backToRecipe = () => { if (alone) overlay.peekAgain(); else showRecipes(true); };
+        startPing(entry, { done: () => { if (alone) overlay.peekAgain(); else showRecipes(true); } });
       });
     },
   });
@@ -895,7 +911,8 @@ async function init() {
     holding = false;
     // The big map was hidden, so its size needs measuring again.
     if (!value) refit(map);
-    else { endPing(); closeSettings(); }
+    // Nothing of ours can be clicked while playing, so leave nothing open that needs closing.
+    else { endPing(); closeSettings(); if (recipes.shown) { recipes.show(false); $('recipes-toggle').setAttribute('aria-pressed', false); } }
     if (value) document.activeElement?.blur();
   });
   addEventListener('keydown', (e) => {

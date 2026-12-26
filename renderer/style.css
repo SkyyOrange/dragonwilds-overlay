@@ -106,10 +106,16 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 .swatch { width: 14px; height: 14px; flex: none; }
 .swatch path { fill: none; stroke: var(--dim); stroke-width: 1.5; }
 .row:has(input:checked) .swatch path { fill: var(--c); stroke: var(--c); }
+.row .find { flex: none; display: flex; padding: 3px; border-color: transparent; background: none; }
+.row .find:hover { border-color: var(--gold); }
+.find svg { width: 18px; height: 18px; fill: none; stroke: var(--dim); stroke-width: 1.6; }
+.find .dot { fill: var(--dim); stroke: none; }
+.find:hover svg { stroke: var(--gold); }
 .quest .about { margin: 2px 6px 10px 39px; color: var(--dim); }
 .quest .about p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .quest .about b { color: var(--ink); font-weight: 600; }
 .quest .about div { display: flex; gap: 16px; }
+.quest .about .spots { flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px; }
 .more { background: none; border: 0; padding: 2px 6px; color: var(--dim); }
 footer { display: flex; justify-content: space-between; padding: 6px 8px; border-top: 1px solid var(--line); }
 

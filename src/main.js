@@ -16,11 +16,14 @@ let settingsPath;
 let locked = false;
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
+let browserWait; // timer while a wiki page opens
 let notice = ''; // about shortcuts that had to change, shown when the overlay opens
 let pingFrom = null; // what the recipe window was open over when Map was pressed in it
 let typing = false; // in one of our own search boxes
 let mod; // what the game mod reports: { alive, inWorld }
-let away = null; // while the player isn't in the game: 'open', 'locked' or 'hidden', to go back to
+let away = null; // while the player isn't in the game: 'open', 'locked', 'peek' or 'hidden', to go back to
+let awayPeek = null; // what the recipe window was open over, if that is where to go back to
+let seen = null; // what presence.js last saw in front
 let forced = false; // opened from its icon outside the game
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -114,7 +117,7 @@ function watchGame() {
     let present = true;
     if (settings.onlyInGame) {
       // If Windows can't be asked, showing too much is better than never showing.
-      try { present = isPresent(presence.look(), mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
+      try { seen = presence.look(); present = isPresent(seen, mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
     }
     if (present) {
       misses = 0;
@@ -126,7 +129,8 @@ function watchGame() {
 }
 
 function leave() {
-  away = peek ?? (win.isVisible() ? (locked ? 'locked' : 'open') : 'hidden');
+  away = peek ? 'peek' : win.isVisible() ? (locked ? 'locked' : 'open') : 'hidden';
+  awayPeek = peek;
   if (peek) { peek = null; win.webContents.send('peek', false); }
   win.hide();
   // Other programs may want the same keys.
@@ -138,12 +142,16 @@ function comeBack() {
   away = null;
   registerKeys();
   if (before === 'locked') setLocked(true);
-  else if (before === 'open') {
+  else if (before === 'open' || before === 'peek') {
     setLocked(false);
     moveToMouseScreen();
     // The game has only just come to the front, so leave it there.
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
+    if (before === 'peek') {
+      peek = awayPeek;
+      win.webContents.send('peek', true);
+    }
   }
 }
 
@@ -332,8 +340,17 @@ ipcMain.handle('overlay:quit', () => quit());
 ipcMain.handle('wiki:open', (_e, page) => {
   if (typeof page !== 'string' || !page) return;
   shell.openExternal(`${WIKI}/w/${encodeURIComponent(page.replaceAll(' ', '_'))}`);
-  // The browser would open behind the always-on-top overlay.
-  hide();
+  // The browser opens behind the always-on-top overlay. While the game is being watched, the overlay
+  // steps aside by itself and comes back as it was. Otherwise, or if no browser shows up, hide it.
+  if (!settings.onlyInGame || forced || !seen?.known) { hide(); return; }
+  clearInterval(browserWait);
+  const until = Date.now() + 4000;
+  browserWait = setInterval(() => {
+    const opened = away || seen?.front === 'other';
+    if (!opened && Date.now() < until) return;
+    clearInterval(browserWait);
+    if (!opened && win.isVisible() && !locked) hide();
+  }, 100);
 });
 
 app.on('will-quit', () => {

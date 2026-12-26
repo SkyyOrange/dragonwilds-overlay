@@ -66,11 +66,30 @@ test('quest details show where to start and zoom to its places', async () => {
   await page.fill('#search', "cook's assistant");
   await page.click('.more');
   assert.match(await page.textContent('.about'), /Speak to Slopfinger/);
-  await page.click('text=Show on map');
-  await page.waitForTimeout(600);
-  const inside = await page.evaluate(() => entries.find((e) => e.name === "Cook's Assistant").points.every((p) => map.getBounds().contains([p[1], p[0]])));
-  assert.ok(inside);
+  const inView = () => page.evaluate(() => { const [x, y] = ping.seen.at(-1); return map.getBounds().contains([y, x]) && document.querySelectorAll('.ping').length > 0; });
+  await page.click('.spots button:has-text("Slopfinger")');
+  assert.match(await page.textContent('#ping-text'), /^Slopfinger/);
+  assert.ok(await inView());
+  await page.click('#ping-done');
+  // The small button does the same, and starts at the person who was searched for.
+  await page.fill('#search', 'slopfinger');
+  await page.click('[aria-label="Find Cook\'s Assistant on the map"]');
+  assert.match(await page.textContent('#ping-text'), /^Slopfinger/);
+  assert.ok(await inView());
+  assert.strictEqual(await page.locator('.ping').count(), 1);
+  if (shots) await page.waitForTimeout(2000);
   await shot('quest');
+  await page.click('#ping-keep');
+  await page.fill('#search', '');
+  for (const [tabName, name] of [['Resources', 'Coal Node'], ['Mobs', 'Zogre'], ['Places', 'Domri - The Merchant']]) {
+    await page.click(`#tabs button:has-text("${tabName}")`);
+    const before = await page.evaluate(() => active.size);
+    await page.click(`[aria-label="Find ${name} on the map"]`);
+    assert.ok(await inView(), name);
+    assert.strictEqual(await page.evaluate(() => active.size), before, 'nothing gets ticked');
+    await page.click('#ping-done');
+    assert.strictEqual(await page.locator('.ping').count(), 0);
+  }
 });
 
 test('lining up puts markers where the player clicked', async () => {
@@ -502,6 +521,37 @@ test('only appears while the player is in the game', async () => {
   await until(false);
   where = '60000.0 90000.0';
   await until(true);
+  // A wiki page: step aside for the browser, then come back to the same recipe with the mouse working.
+  const opened = () => app.evaluate(({ shell }) => { shell.openExternal = (url) => { globalThis.opened = url; }; });
+  await opened();
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.waitForSelector('body.peek');
+  await page.fill('#recipe-search', 'bronze sword');
+  await page.locator('#recipe-grid .card').first().click();
+  await page.click('#recipe-detail >> text=Wiki page');
+  assert.match(await app.evaluate(() => globalThis.opened), /Bronze_Sword$/);
+  await see('other');
+  await until(false);
+  await see('game');
+  await until(true);
+  await page.waitForSelector('body.peek:not(.locked)');
+  assert.match(await page.textContent('#recipe-detail h3'), /Bronze Sword/);
+  await page.click('#recipe-close');
+  await page.waitForSelector('body.locked:not(.peek)');
+  assert.ok(!(await page.isVisible('#recipes')));
+  // The same from the full overlay. Playing then closes the recipe, which couldn't be clicked.
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  await page.click('#recipes-toggle');
+  await page.click('#recipe-detail >> text=Wiki page');
+  await see('other');
+  await until(false);
+  await see('game');
+  await until(true);
+  assert.ok(await page.isVisible('#recipe-detail'));
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.ok(!(await page.isVisible('#recipes')));
   // Outside the game its icon still opens it, and playing or hiding puts it away.
   await see('other', false);
   await until(false);
