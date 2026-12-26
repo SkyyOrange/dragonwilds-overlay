@@ -800,16 +800,20 @@ test('opens and closes with the game\'s map, and once hidden leaves a button the
     await page.waitForSelector(i % 2 ? 'body:not(.locked)' : 'body.tucked');
     await agree();
   }
-  // With the mouse kept still, Open is where Hide was and takes the next click.
+  // With the mouse kept still, Open is where Hide was and takes the next click. On a small screen the bar has
+  // two lines, so Hide is somewhere else and the mouse belongs to the game.
   // The test computer's own pointer is elsewhere and would join in, so every look at the mouse finds it here.
   const hideBox = await page.locator('#hide').boundingBox();
   const still = [hideBox.x + hideBox.width / 2, hideBox.y + hideBox.height / 2];
+  const same = still[0] > box.x && still[0] < box.x + box.width && still[1] > box.y && still[1] < box.y + box.height;
+  if ((await page.evaluate(() => innerWidth)) >= 1900) assert.ok(same);
   await page.evaluate(([x, y]) => { const real = checkMouse; window.putBack = () => { checkMouse = real; }; checkMouse = () => real(x, y); mouseAt = [x, y]; }, still);
   await page.mouse.click(...still);
   await page.waitForSelector('body.tucked');
   await agree();
-  assert.strictEqual(await page.evaluate(() => through), false);
-  await page.mouse.click(...still);
+  assert.strictEqual(await page.evaluate(() => through), !same);
+  if (same) await page.mouse.click(...still);
+  else await page.evaluate(() => $('reopen').click());
   await page.waitForSelector('body:not(.locked)');
   await agree();
   await page.evaluate(() => putBack());
