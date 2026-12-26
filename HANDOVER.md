@@ -74,6 +74,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Clicking Open and Hide quickly on 0.13.0 left the overlay ignoring the mouse until Alt+L was pressed twice (reported by the owner). A mouse message from the window, sent before it had heard about the last switch, arrived after it and was obeyed. Since 0.13.1 each switch has a number (`switches` in `src/main.js` and `src/preload.js`) and late messages are dropped. Open also takes a click straight away when the mouse is still where Hide was. On screens about 1024 pixels wide the top bar has two lines, so the two buttons are not in the same place there. GitHub's Windows computers have that size.
 - Trying the installer on 0.13.x, the owner got "Another mod loader (dwmapi.dll) is already in the game's folder". Since 0.13.2 a `dwmapi.dll` that names itself "UE4SS Injection Proxy", with no `UE4SS.dll` and no `override.txt`, counts as a leftover and is replaced (`checkSwitch` in `src/modinstall.js`). Any other `dwmapi.dll` still stops the install.
 - That notification was headed "Electron", because the build left the .exe's details unedited (`signAndEditExecutable: false`). 0.13.2 takes that setting out, and the Windows test checks the name.
+- The Jagex notice in the app and README matches section 8.1 of the Fan Content Policy (checked 2026-12-26).
+- **Section 6.1.3 of that policy excludes companion, guide and other gameplay-support apps that use Jagex's property. Section 4.1.6 allows mods and plugins** (read through a summary on 2026-12-26). The policy says Jagex usually contacts people first and asks them to stop. This app is partly both kinds, so sharing it publicly carries a risk.
 - UE4SS 4.0.0's zip has `dwmapi.dll` and `ue4ss\` at its top, with an MIT licence inside. The owner's game is in Steam's `steamapps\common\RSDragonwilds\RSDragonwilds\Binaries\Win64`, and Steam's number for the game is 1374490.
 - Alt+R was already taken on the owner's PC. Web pages say both AMD's Radeon software and NVIDIA's overlay use it. Which one the owner has isn't known.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
@@ -147,10 +149,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Setting the window's content protection keeps the overlay out of its own screen capture, and so out of the owner's screenshots and recordings.
 - There is one surface layer. Underground and vault markers are not separated.
 - The .exe is unsigned and uses the default Electron icon.
-- The second sentence of the Jagex notice in the app is a paraphrase. Copy the exact wording from section 8.1 of the Fan Content Policy before sharing the app with others.
 
 ## Suggested next step
 
-**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner was asked whether to make the repository public, publish releases in a separate public one (change `REPO` in `src/update.js` and the `release` job), or leave it. Nobody has yet seen a real update from one release to the next.
+**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public on 2026-12-26, before the assistant had read the policy section on companion apps (see Confirmed facts). They were then asked again whether to ask Jagex first, go public now, or keep it private. Don't treat the first choice as final. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
 
 Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
