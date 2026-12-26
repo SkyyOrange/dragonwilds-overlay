@@ -152,6 +152,6 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Suggested next step
 
-**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public on 2026-12-26, before the assistant had read the policy section on companion apps (see Confirmed facts). They were then asked again whether to ask Jagex first, go public now, or keep it private. Don't treat the first choice as final. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
+**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public. After reading the policy section on companion apps (see Confirmed facts), they decided on 2026-12-26 not to contact Jagex, because the app won't make money. The order is: the owner tests 0.14.0 in the game, says to merge pull request 2, and then switches the repository to public themselves. Don't merge before they say so. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
 
 Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
