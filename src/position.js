@@ -13,9 +13,8 @@ function parse(text) {
   if (parts.length < 6 || parts.length > 7 || parts.at(-1) !== 'end') return null;
   const [x, y, z, yaw, count] = parts.slice(0, 5).map(Number);
   if (![x, y, z, yaw, count].every(Number.isFinite)) return null;
-  // The game reports exactly 0, 0 while a world is still loading.
-  if (x === 0 && y === 0) return null;
-  return { x, y, z, yaw, count, menu: parts[5] === 'menu', old: parts.length === 6 };
+  // The game reports exactly 0, 0 at the main menu and while a world is still loading.
+  return { x, y, z, yaw, count, world: x !== 0 || y !== 0, menu: parts[5] === 'menu', old: parts.length === 6 };
 }
 
 function watch(send, file = FILE) {
@@ -24,19 +23,27 @@ function watch(send, file = FILE) {
   let last = null;
   let changed = 0;
   let known = false;
-  return setInterval(() => {
+  // alive: the mod is running. inWorld: and so is the player's world.
+  const state = { alive: false, inWorld: false };
+  setInterval(() => {
     let now = null;
     try { now = parse(fs.readFileSync(file, 'utf8')); } catch { /* not there, or being written */ }
     // The count goes up on every write, so standing still isn't mistaken for the game having closed.
     if (now && last && now.count !== last.count) {
-      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
       changed = Date.now();
+      state.alive = true;
+    }
+    if (now?.world && last && now.count !== last.count) {
+      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
       known = true;
       if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, old: now.old });
     }
     if (now) last = now;
-    if (known && Date.now() - changed > STALE) { known = false; send(null); }
+    if (Date.now() - changed > STALE) state.alive = false;
+    if (known && (!state.alive || !last.world)) { known = false; send(null); }
+    state.inWorld = known;
   }, EVERY);
+  return state;
 }
 
 // Whether the mod has ever run here, so that no position means no world is loaded.

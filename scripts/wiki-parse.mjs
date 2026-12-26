@@ -27,7 +27,8 @@ export function parseMarkers(text) {
 }
 
 // "Net Fishing Spot (Brynmoor)" and its regional siblings are one thing to the player.
-export const mergeName = (name) => name.replace(/( \([^)]*\))+$/, '');
+// The penguin shop's marker is named after the shop, but its page is named after its keeper.
+export const mergeName = (name) => (name === "Facade's Front" ? 'Fishy Facade' : name.replace(/( \([^)]*\))+$/, ''));
 
 const SKIP = /^(User:|test$|chests$|HealingPotionTest|Recipe|Treasure Chest \(The Rug Pull\)|Buried Treasure \(X Marks|Cow \(Cook|Patch \(|Snivelling|Pedestal)/;
 
@@ -36,6 +37,9 @@ export function classify(name, cats) {
   const has = (...c) => c.some((x) => cats.includes(x));
   const as = (group, section) => ({ group, section });
 
+  if (/ - The Merchant$|^(Saer - Elven Crafter|Postie Pete|Death|Facade's Front)$/.test(name)) return as('places', 'Merchants');
+  if (/^(Swamp Tar|Swamp Weed|Dragon Tooth|Crumbling Well)$/.test(name)) return as('resources', 'Plants and food');
+  if (name === 'Bloodwood Tree') return as('resources', 'Trees and wood');
   if (/Fishing Spot/.test(name)) return as('resources', 'Fishing');
   if (/Anima Vent|^Rune Essence/.test(name)) return as('resources', 'Runes');
   if (/ Salvage$/.test(name)) return as('resources', 'Salvage');

@@ -10,11 +10,15 @@ It works through small files in `%LOCALAPPDATA%\DragonwildsOverlay` on your comp
 
 It needs UE4SS, a free tool made by other people that loads mods into Unreal Engine games.
 
-## Update
-
-Close the game and replace the `DragonwildsOverlay` folder in `Win64\ue4ss\Mods` with the new one. UE4SS itself can stay.
-
 ## Install
+
+The overlay does it for you. When it starts and finds the game without the mod, it asks whether to install it. Choose **Install**, then start the game, or restart it if it was open. You can also install or remove the mod under **Settings**, **Game mod**.
+
+It downloads UE4SS 4.0.0 from its own release page, checks that it's exactly the expected file, and puts it and the mod in the game's folder. The console and cheat mods that come with UE4SS are switched off. It never replaces another mod loader, or an existing UE4SS and its settings. If only UE4SS's `dwmapi.dll` is left from an earlier install, it replaces that.
+
+Later versions of the overlay update the mod by themselves.
+
+## Install by hand
 
 1. Close the game. Run the overlay (0.6.0 or newer) once, so that it makes the folder the mod writes to.
 2. In Steam, right-click RuneScape: Dragonwilds, then **Manage**, **Browse local files**. Open `RSDragonwilds`, `Binaries`, `Win64`.
@@ -35,7 +39,7 @@ Look for `[DragonwildsOverlay]` in `Win64\ue4ss\UE4SS.log`. If it isn't there, t
 
 ## Remove
 
-Delete `dwmapi.dll` and the `ue4ss` folder from `Win64`. If you use other UE4SS mods, delete only `ue4ss\Mods\DragonwildsOverlay`.
+**Remove** under Settings, **Game mod**, takes out this mod and leaves UE4SS, because other mods may use it. To take out UE4SS too, delete `dwmapi.dll` and the `ue4ss` folder from `Win64`. If you use other UE4SS mods, delete only `ue4ss\Mods\DragonwildsOverlay`.
 
 ## Playing with others
 

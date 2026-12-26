@@ -1,3 +1,5 @@
+-- Version 1
+-- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.

@@ -1,7 +1,7 @@
 {
   "name": "dragonwilds-overlay",
   "productName": "Dragonwilds Overlay",
-  "version": "0.7.2",
+  "version": "0.14.1",
   "description": "Map overlay for RuneScape: Dragonwilds showing resources, mobs and quests",
   "author": "SkyyOrange",
   "private": true,
@@ -14,10 +14,12 @@
     "dist": "electron-builder --win --x64 --publish never",
     "update-map": "node scripts/build-map-index.mjs",
     "update-icons": "node scripts/build-icons.mjs",
-    "update-recipes": "node scripts/update-recipes.mjs"
+    "update-recipes": "node scripts/update-recipes.mjs",
+    "update-sources": "node scripts/update-sources.mjs"
   },
   "dependencies": {
     "@techstark/opencv-js": "^4.11.0-release.1",
+    "koffi": "^3.5.1",
     "leaflet": "^1.9.4"
   },
   "build": {
@@ -26,6 +28,7 @@
       "src/**",
       "renderer/**",
       "data/**",
+      "mod/DragonwildsOverlay/**",
       "package.json",
       "!node_modules/@techstark/opencv-js/dist/src",
       "!**/*.map"
@@ -37,8 +40,7 @@
     "win": {
       "target": [
         "portable"
-      ],
-      "signAndEditExecutable": false
+      ]
     },
     "portable": {
       "artifactName": "DragonwildsOverlay-${version}.exe"

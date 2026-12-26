@@ -11,18 +11,42 @@ const DEFAULTS = {
   zoomInKey: 'Alt+PageUp',
   zoomOutKey: 'Alt+PageDown',
   recipesKey: 'Alt+R',
-  mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
+  pinsKey: 'Alt+P',
+  mode: 'game', // 'own' = our map, 'game' = markers only, over the game's map
+  onlyInGame: true, // stay hidden on the desktop and at the game's main menu
   opacity: 0.9,
   markerSize: 1,
   // The small map. x and y are filled in the first time it opens.
   mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true },
+  // Recipes kept on screen. x and y are filled in the first time there is one.
+  pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
+  // askMod: offer to install the game mod. gameFolder: only when picked by hand.
+  askMod: true,
+  gameFolder: '',
+  updates: true, // look for a new version at the start
+  skipVersion: '', // the one the player doesn't want
   enabled: [],
   views: {},
 };
 
+const NAMES = {
+  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
+  pinsKey: 'Pinned recipes on or off',
+};
+
 const KEYS = Object.keys(DEFAULTS).filter((k) => k.endsWith('Key'));
+
+// Whether pressing this shortcut would also type or edit something in a text box.
+const types = (key) => !/^(Ctrl|Alt)\+|^(Shift\+)?F\d+$/.test(key);
+
+// Other shortcuts to try, in order, when another program already has this one.
+function spares(key) {
+  const last = key.split('+').at(-1);
+  return ['Ctrl+Alt+', 'Alt+Shift+', 'Ctrl+Shift+'].map((mods) => mods + last).filter((k) => k !== key);
+}
 
 function load(file) {
   try {
@@ -49,6 +73,12 @@ function cleanMini(m) {
   return out;
 }
 
+function cleanPins(p) {
+  const at = (v) => (Number.isFinite(v) ? v : null);
+  const items = Array.isArray(p?.items) ? p.items.filter((x) => typeof x === 'string') : [];
+  return { on: p?.on !== false, x: at(p?.x), y: at(p?.y), hideInMenus: p?.hideInMenus !== false, items };
+}
+
 function clean(s) {
   const views = {};
   for (const mode of ['own', 'game']) {
@@ -57,15 +87,21 @@ function clean(s) {
   }
   return {
     ...Object.fromEntries(KEYS.map((k) => [k, typeof s[k] === 'string' ? s[k] : DEFAULTS[k]])),
-    mode: s.mode === 'game' ? 'game' : 'own',
+    mode: s.mode === 'own' ? 'own' : 'game',
     opacity: within(s.opacity, 0.2, 1, DEFAULTS.opacity),
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     mini: cleanMini(s.mini),
+    pins: cleanPins(s.pins),
     follow: s.follow !== false,
+    onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
+    askMod: s.askMod !== false,
+    updates: s.updates !== false,
+    skipVersion: typeof s.skipVersion === 'string' ? s.skipVersion : '',
+    gameFolder: typeof s.gameFolder === 'string' ? s.gameFolder : '',
     enabled: Array.isArray(s.enabled) ? s.enabled.filter((x) => typeof x === 'string') : [],
     views,
   };
 }
 
-module.exports = { DEFAULTS, KEYS, load, save, clean };
+module.exports = { DEFAULTS, KEYS, NAMES, types, spares, load, save, clean };

@@ -1,6 +1,6 @@
 # Handover notes
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## Goal
 
@@ -8,16 +8,22 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.7.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.14.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
-- Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes).
+- Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
-- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised.
-- **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works.
+- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
+- **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
+- **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
+- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or choosing Play with overlay on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
+- The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
+- **Pinned recipes** (0.9.0): **Pin to screen** on a recipe keeps its ingredients on screen while playing. Several can be pinned, the box can be dragged, and Alt+P shows or hides it. It hides in menus and build mode like the minimap, with its own setting.
 - Minimap can be round, see-through, and hidden in menus.
-- Eight changeable shortcuts (the `...Key` settings), tray icon, opacity, marker size. Choices are remembered.
+- **Map** in the recipe window (0.10.0) and the target button on each row of the list (0.11.0, with links to each person and place under a quest's Details) switch to our own map, move to the nearest location (or the busiest spot without the mod), and ping the closest 60 (`startPing` in `renderer/app.js`). Nothing is ticked unless **Keep on map** is pressed, and **Done** restores the previous view, and reopens the recipe window if it started there.
+- Nine changeable shortcuts (the `...Key` settings), using any key alone or with Ctrl, Alt or Shift. Those that would type something are released while one of our search boxes has the cursor (`typing` in `src/main.js`), tray icon, opacity, marker size. Choices are remembered.
 
 README.md covers how to run, test and build it.
 
@@ -32,9 +38,14 @@ README.md covers how to run, test and build it.
 | `renderer/minimap.js` | The minimap: a second Leaflet map with its own copy of each marker layer |
 | `src/position.js` | Reads the mod's file ten times a second, drops it after 3 seconds without a change |
 | `mod/DragonwildsOverlay/Scripts/main.lua` | The mod. Writes one line, `x y z yaw count play|menu end`, to `%LOCALAPPDATA%\DragonwildsOverlay\position.txt` |
+| `src/presence.js` | Asks Windows which program is in front (with the `koffi` package) and combines that with the mod's report. `watchGame` in `src/main.js` hides and restores the overlay |
+| `src/modinstall.js`, `src/unzip.js` | Find the game, compare the mod's version, install and remove it. `LOADER` pins one UE4SS file by its SHA-256. **Raise `-- Version` in `main.lua` with every change to the mod**, or nobody gets it |
+| `src/update.js` | Finds, downloads and starts a newer version. The .exe can't replace itself while it runs, so the new one is saved beside it and called with `--replaces=<old .exe>`, which it deletes. The download must match the SHA-256 that GitHub gives for it |
 | `src/gamemap.js` | Writes the chosen markers for the mod (`icons.txt`, `icons\*.png`) and reads its answer (`icons-shown.txt`). The overlay hides its own markers only after an `ok` for the current list while the mod is running |
 | `renderer/recipes.js` | The recipe window |
 | `data/recipes.json`, `data/items.png` | Recipes and item pictures. Generated by `scripts/update-recipes.mjs` with `scripts/recipe-parse.mjs` |
+| `data/sources.json` | Where things come from. Generated by `scripts/update-sources.mjs` with `scripts/source-parse.mjs`. `items[name].from` rows are `[kind, source, amount, chance from 0 to 1, 1 if it varies]`, `sold` rows are `[merchant, price, currency]`, and `hint` is what the item's wiki page says |
+| `renderer/pins.js` | The pinned recipes box. A pin's id is `output|picture|number of the way to make it` |
 | `scripts/wiki.mjs` | Wiki requests and picture packing shared by the scripts |
 | `data/map-index.bin` | Features of the wiki's map picture. Generated by `scripts/build-map-index.mjs` |
 | `data/icons.png`, `data/icons.json` | Marker icons and which cell each type uses. Generated by `scripts/build-icons.mjs`, where `CHOSEN` overrides the automatic pick |
@@ -58,6 +69,16 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Other Dragonwilds mods' pages say the game's map uses `MinimapPlugin`, sold as Journeyman's Minimap, whose icons are `MapIconComponent`s. Its user guide documents `Set Icon Texture`, `Icon Size` and `Icon Size Unit`. The GPL mod Djassie18698/dragonwilds-resource-map uses the same component. Only its description was read and no code was taken.
 - Icons drawn by the game on its own map work in the real game (655 at once), and move smoothly: "It works beautifully". The icon class also has `SetIconTooltipText` and `SetIconLabel`, which could show names in the game.
 - Recipes come from the wiki's `{{Recipe}}` template on 1,413 pages. 84 of 1,835 have no ingredients filled in (mostly capes) and are left out. 16 items have no picture.
+- The wiki's drop and shop tables can be asked for in bulk with `action=bucket` (tables `dropsline` and `storeline`). On 2026-12-25 they held 2,600 and 281 rows. 131 of the shop rows are things merchants buy from the player and are left out.
+- Opening a wiki page used to hide the overlay completely, and locking left the recipe window on screen where nothing could click it (reported by the owner on 0.10.1). Since 0.11.0 the overlay steps aside by itself when the browser comes to the front and returns to the same window with the game (`wiki:open` and `comeBack` in `src/main.js`), and locking closes the recipe window.
+- Clicking Open and Hide quickly on 0.13.0 left the overlay ignoring the mouse until Alt+L was pressed twice (reported by the owner). A mouse message from the window, sent before it had heard about the last switch, arrived after it and was obeyed. Since 0.13.1 each switch has a number (`switches` in `src/main.js` and `src/preload.js`) and late messages are dropped. Open also takes a click straight away when the mouse is still where Hide was. On screens about 1024 pixels wide the top bar has two lines, so the two buttons are not in the same place there. GitHub's Windows computers have that size.
+- Trying the installer on 0.13.x, the owner got "Another mod loader (dwmapi.dll) is already in the game's folder". Since 0.13.2 a `dwmapi.dll` that names itself "UE4SS Injection Proxy", with no `UE4SS.dll` and no `override.txt`, counts as a leftover and is replaced (`checkSwitch` in `src/modinstall.js`). Any other `dwmapi.dll` still stops the install.
+- That notification was headed "Electron", because the build left the .exe's details unedited (`signAndEditExecutable: false`). 0.13.2 takes that setting out, and the Windows test checks the name.
+- The Jagex notice in the app and README matches section 8.1 of the Fan Content Policy (checked 2026-12-26).
+- **Section 6.1.3 of that policy excludes companion, guide and other gameplay-support apps that use Jagex's property. Section 4.1.6 allows mods and plugins** (read through a summary on 2026-12-26). The policy says Jagex usually contacts people first and asks them to stop. This app is partly both kinds, so sharing it publicly carries a risk.
+- The owner's photo of 2026-12-26 showed the list ending partway down the panel, with nothing below its bottom row. Clicking a row far down the list caused it: the row's hidden tick box was placed relative to the panel, not the row, so the browser scrolled the whole panel to show it. Fixed in 0.14.1 (`.row` in `renderer/style.css`), with a test. It could happen in every version with the list.
+- UE4SS 4.0.0's zip has `dwmapi.dll` and `ue4ss\` at its top, with an MIT licence inside. The owner's game is in Steam's `steamapps\common\RSDragonwilds\RSDragonwilds\Binaries\Win64`, and Steam's number for the game is 1374490.
+- Alt+R was already taken on the owner's PC. Web pages say both AMD's Radeon software and NVIDIA's overlay use it. Which one the owner has isn't known.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
 - 377 wiki points were dropped because they were outside the surface map or malformed.
 - Five quests have no mapped location on the wiki: First Steps, Know It In Your Bones, Restoring Balance, Rune Mysteries, Saradomin's Grace. They still show their start text.
@@ -72,6 +93,14 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
+- The overlay should only appear in the game, not on the desktop or at the main menu (asked 2026-12-25).
+- Compare the app's version with the newest one on GitHub and ask "Theres a new version out, want to update?" (asked 2026-12-26).
+- "Always have the overlay open fully in maps first launch", closed with the Hide button or shortcuts, with "an open button or use of shortcut keys to open it back up in top right" (asked 2026-12-26 with a photo of the top bar over the game's map).
+- Check whether the mod is installed, and install it automatically for people who don't know how (asked 2026-12-26).
+- Resources, mobs, quests and people in the list should have a small button that goes to them and pings them, "just like recipe" (asked 2026-12-26).
+- Done should go back to the recipe, starting the app shouldn't show a shortcut error, and the minimap should pop up in Settings to be moved and resized, "Only time for it to pop up" (all asked 2026-12-25).
+- Pressing Map should move the map to the place and ping it, instead of only turning markers on. Pinned recipes need an X to remove them, and shortcuts shouldn't be limited to Alt (all asked 2026-12-25).
+- Items should say where they are found, gathered or bought, such as mobs, merchants or nodes, and a recipe can be pinned on the main game screen "for remembrance" (both asked 2026-12-25).
 - Search recipes in game, in a window like the "Database" one in the screenshot the owner sent on 2026-12-25. Only recipes were asked for, so skills, creatures and other database sections aren't included.
 - Have the icons hooked into the game's map so they don't lag, plus a minimap opacity slider, a round option, more editable shortcuts, and the minimap hidden in build mode and any screen that isn't the main HUD (all asked 2026-12-25).
 - Use a small game mod so the minimap can follow the player (chosen 2026-12-25). This replaces the assistant's earlier advice against touching the game.
@@ -88,12 +117,29 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - A menu is taken to be open when the game shows its mouse cursor or ignores looking around. It also looks for yes/no settings on the player whose names mention building, but this game has none.
 - The owner's screenshot of a web map was treated as inspiration for the list and toggles.
 - True exclusive fullscreen isn't supported. Drawing there needs hooking into the game, as Overwolf does. That was avoided on purpose.
+- The game's program is assumed to be called `RSDragonwilds*.exe`, after its folder. If it isn't, the mod's report is used instead and the overlay shows over any program except Explorer.
+- Pinned recipes hide in menus and build mode by default, because the owner asked for that with the minimap. The setting is there in case they want them at a crafting bench.
+- "Only time for it to pop up" is taken to mean that the minimap doesn't show in the full overlay except in Settings. It still shows while playing.
+- A taken shortcut is moved to Ctrl+Alt, Alt+Shift or Ctrl+Shift with the same key, saved, and mentioned in the list and the tray message (`replaceTakenKeys` in `src/main.js`).
+- The owner's leftover `dwmapi.dll` is assumed to be UE4SS's own, from deleting only the `ue4ss` folder. The file itself hasn't been seen.
+- Update checks happen only at the start, because a question in the middle of play would be in the way.
+- The SHA-256 check catches damaged downloads. It can't protect against someone who gets into the GitHub account, and nothing is signed.
+- "In maps" is taken to mean the game's map screen, not normal play or the main menu. Closing the map also closes an overlay that was opened on it. **On game map** is now the view for new installs, because our own map would cover the game's one when it opens. Saved choices are kept.
+- "Automatically" is built as one question at the start, then no more steps, because it adds other people's software to the game's folder and matters in multiplayer. Updates of the overlay's own mod don't ask.
+- UE4SS is downloaded when needed instead of being shipped in the app. Its console and cheat mods are switched off in a new install. An existing UE4SS is left as it is.
+- Map moves the overlay's own map, not the game's. Whether the mod could move the game's map hasn't been looked into.
+- When a source lists the same item more than once, the best chance is shown with "Up to".
+- Switching to another program hides the overlay, unless that program is on a different screen.
 - The shortcuts Alt+M and Alt+L were picked to avoid TH.GL's F5 to F10 keys. They haven't been checked against the game's own keys.
 
 ## Not tested or unfinished
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
 - The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The owner then confirmed that hiding works in build mode too. The player has no building setting (see `mod-log.txt`), so it must be recognised by the mouse cursor or by looking around being ignored.
+- **0.8.0's hiding outside the game has not been tried with the real game.** Tests replace what Windows reports, and the Windows build checks that asking Windows works.
+- The owner's photos show pinned recipes and item sources working in the real game on 0.9.0. The owner used 0.10.0's Map button there. The owner said 0.11.0 "works great". **0.12.0's mod installer has not been tried with the real game.** Tests use a made-up game folder, with the real UE4SS download. The owner has used 0.13.0's Open and Hide buttons in the real game. **0.13.1's fix for fast clicks has not been tried there.** Tests use a stand-in for the map (`test/app/game.html`).
+- In 0.9.0 the minimap showed one piece of map in its corner and no player in the middle. It had been measured while hidden (at the main menu, since 0.8.0 starts there), and Leaflet kept a size of zero. 0.10.0 measures again whenever a map appears or changes size (`refit`), and a test covers it. Leaflet's own `trackResize` is off for that reason.
+- Sources are only as complete as the wiki. A few pages have odd text, such as Small Animal Fang, which the wiki redirects to Small Bones.
 - 0.7.2 fixes a white arrow in the middle of the screen: the big map's player arrow was showing in **On game map**.
 - The mod's code can only be tested here against a stand-in for UE4SS, which isn't in the repository.
 - The mod can report `ok` even if the game doesn't show the icons, for instance because of fog or map layers. Turning off **Let the game draw the markers** brings the overlay's markers back.
@@ -104,8 +150,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Setting the window's content protection keeps the overlay out of its own screen capture, and so out of the owner's screenshots and recordings.
 - There is one surface layer. Underground and vault markers are not separated.
 - The .exe is unsigned and uses the default Electron icon.
-- The second sentence of the Jagex notice in the app is a paraphrase. Copy the exact wording from section 8.1 of the Fan Content Policy before sharing the app with others.
 
 ## Suggested next step
+
+**The repository was private on 2026-12-26, and then the update check finds nothing for anyone**, because the app has no GitHub key and must never contain one. The owner chose to make it public. After reading the policy section on companion apps (see Confirmed facts), they decided on 2026-12-26 not to contact Jagex, because the app won't make money. The order is: the owner tests 0.14.1 in the game, says to merge pull request 2, and then switches the repository to public themselves. Don't merge before they say so. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen a real update from one release to the next.
 
 Everything asked for so far is built. If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.

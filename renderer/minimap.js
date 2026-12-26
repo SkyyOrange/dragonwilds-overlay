@@ -4,12 +4,12 @@
   const SMALLEST = 180;
   const LARGEST = 900;
 
-  // host: { crs, tiles, Mark, badgeRadius, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
+  // host: { crs, tiles, Mark, badgeRadius, refit, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
   function create(host, place) {
     const box = document.getElementById('mini');
     const map = L.map('mini-map', {
       crs: host.crs, minZoom: 0, maxZoom: 7, zoomSnap: 0.25, wheelPxPerZoomLevel: 120,
-      zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false, keyboard: false,
+      zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false, keyboard: false, trackResize: false,
     });
     host.tiles().addTo(map);
     const canvas = L.canvas({ padding: 0.4 });
@@ -34,7 +34,7 @@
       place.x = Math.min(Math.max(place.x, 0), innerWidth - place.w);
       place.y = Math.min(Math.max(place.y, 0), innerHeight - place.h);
       Object.assign(box.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.w}px`, height: `${place.h}px` });
-      map.invalidateSize({ animate: false, pan: false });
+      host.refit(map);
     }
 
     function drag(handle, move) {
@@ -43,8 +43,7 @@
         e.preventDefault();
         handle.setPointerCapture(e.pointerId);
         const start = { ...place, px: e.clientX, py: e.clientY };
-        const centre = map.getCenter();
-        const onMove = (ev) => { move(start, ev.clientX - start.px, ev.clientY - start.py); layout(); map.setView(centre, map.getZoom(), { animate: false }); };
+        const onMove = (ev) => { move(start, ev.clientX - start.px, ev.clientY - start.py); layout(); };
         const onUp = () => {
           handle.removeEventListener('pointermove', onMove);
           handle.removeEventListener('pointerup', onUp);
@@ -118,10 +117,17 @@
       centreOnPlayer();
     }
 
+    let previewing = false; // shown to be arranged, even if it's switched off
+
     function setOn(value) {
       place.on = value;
-      box.hidden = !value;
-      if (value) layout();
+      box.hidden = !value && !previewing;
+      if (!box.hidden) layout();
+    }
+
+    function preview(value) {
+      previewing = value;
+      setOn(place.on);
     }
 
     if (place.x == null) Object.assign(place, { x: innerWidth - place.w - 16, y: 80 });
@@ -129,8 +135,10 @@
     radius = markRadius();
     setOn(place.on);
     showFollow();
-    addEventListener('resize', () => { if (place.on) layout(); });
-    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, place };
+    // It may have been hidden while it was laid out, and then could only be measured now.
+    new ResizeObserver(() => host.refit(map)).observe(map.getContainer());
+    addEventListener('resize', () => { if (!box.hidden) layout(); });
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, place };
   }
 
   window.Minimap = { create };

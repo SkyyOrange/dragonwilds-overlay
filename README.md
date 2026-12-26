@@ -4,19 +4,30 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.7.2.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.14.1.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
-3. Press **Alt+M** to show or hide the overlay.
-4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is.
+3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
+
+   **Hide** or **Alt+M** puts everything away. An **Open** button then stays at the top right of the game's map, and Alt+M opens the overlay again too. Until you do, it stays hidden the next time you open the map. After a restart of the overlay it opens with the map again. **Alt+L** opens the list anywhere in your world.
+
+   The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. To always show it, turn off **Only show while I'm in the game** under Settings.
+
+   The first time, it offers to install the optional [game mod](mod/README.md) for you.
+
+4. Search, or pick from Resources, Mobs, Quests or Places. Hover over a marker to see what it is. The small target button on each row moves the overlay's map to the nearest one and pings them all. Under a quest's **Details**, each person and place can be found the same way.
 
 An internet connection is needed for the map picture. The marker locations are built in.
+
+### Updates
+
+When it starts, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. **Update** downloads it next to the .exe you have, checks that the download is complete, starts it and deletes the old one. Settings are kept. A shortcut to the old .exe has to be made again. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
 
 ### Two ways to view
 
 - **Overlay map** shows a full map of Ashenfall over the game.
 - **On game map** puts the markers on the game's own map. Open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it. You can leave the list open: the mouse works on the list when it's over it, and on the game everywhere else.
 
-If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps.
+If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps. The overlay then no longer opens with the game's map.
 
 Windows leaves the overlay out of screenshots and recordings, because the overlay hides itself from screen capture so it doesn't see its own markers.
 
@@ -24,7 +35,7 @@ Windows leaves the overlay out of screenshots and recordings, because the overla
 
 ### Minimap
 
-The minimap shows the same markers as the big map. Drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. Do this before pressing Alt+L, because then the mouse belongs to the game. **Minimap** in the top bar turns it on or off. It hides itself while the game's own map is found on screen.
+The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L): the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the full overlay open it only shows there. **Minimap** in the top bar turns it on or off for playing. It hides itself while the game's own map is found on screen.
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
@@ -34,9 +45,13 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 **Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
 
+Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the recipe. The **Found or bought** category lists the things that have no recipe.
+
+**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
+
 ### Shortcuts
 
-Every shortcut can be changed under Settings: show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, and recipes. While choosing one, Backspace turns it off, except for the first two.
+Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. If another program already uses one when the overlay starts, it switches to a free one and tells you. AMD's and NVIDIA's own overlays both use Alt+R, for example. A key used alone stops working in the game while you play. The shortcuts are show or hide, play with overlay, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
 
 ## Develop
 
@@ -50,6 +65,7 @@ Needs Node.js 22 or newer.
 | `npm run update-data` | Refresh locations from the wiki after a game update |
 | `npm run update-icons` | Rebuild the marker icons after `update-data` adds new types |
 | `npm run update-recipes` | Refresh recipes and item pictures from the wiki after a game update (about 1.5 minutes) |
+| `npm run update-sources` | Refresh where things come from, after `update-recipes` |
 | `npm run update-map` | Rebuild map recognition data if the game's map picture changes |
 | `npm run dist` | Build the Windows .exe into `dist/` |
 
@@ -57,6 +73,6 @@ Picking this up, as a person or an AI assistant? Read [HANDOVER.md](HANDOVER.md)
 
 ## Credits and licence
 
-Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The recipes in `data/recipes.json` come from the same wiki under the same licence. The icons in `data/icons.png` and `data/items.png` are game pictures from it. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
+Marker locations in `data/markers.json` are adapted from the [RuneScape: Dragonwilds Wiki](https://dragonwilds.runescape.wiki) contributors, [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That file stays under the same licence, so this project must not be sold. The recipes in `data/recipes.json` and the sources in `data/sources.json` come from the same wiki under the same licence. The icons in `data/icons.png` and `data/items.png` are game pictures from it. The map picture is loaded from the wiki while the app runs, and `data/map-index.bin` is computed from it.
 
 Created using intellectual property belonging to Jagex Limited under the terms of Jagex's Fan Content Policy. This content is not endorsed by or affiliated with Jagex.

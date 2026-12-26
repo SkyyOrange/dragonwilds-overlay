@@ -1,9 +1,12 @@
-const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, desktopCapturer, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen, dialog, net, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const settingsFile = require('./settings');
 const position = require('./position');
 const gamemap = require('./gamemap');
+const presence = require('./presence');
+const modinstall = require('./modinstall');
+const update = require('./update');
 
 const WIKI = 'https://dragonwilds.runescape.wiki';
 const TILES = 'https://maps.runescape.wiki/dw/tiles/';
@@ -13,13 +16,27 @@ let tray;
 let settings;
 let settingsPath;
 let locked = false;
+let switches = 0; // how often locked was set, to recognise mouse messages sent before the last time
+let tucked = false; // hidden, except for the Open button on the game's map. Always locked as well.
+let mapOpen = false; // the game's map is on screen
+let onMap = false; // the overlay was opened over the game's map, so it closes with it
+let mapWanted = true; // open the overlay with the game's map: from every start, until the player hides it there
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
+let browserWait; // timer while a wiki page opens
+let notice = ''; // about shortcuts that had to change, shown when the overlay opens
+let pingFrom = null; // what the recipe window was open over when Map was pressed in it
+let typing = false; // in one of our own search boxes
+let mod; // what the game mod reports: { alive, inWorld }
+let away = null; // while the player isn't in the game: 'open', 'locked', 'peek' or 'hidden', to go back to
+let awayPeek = null; // what the recipe window was open over, if that is where to go back to
+let seen = null; // what presence.js last saw in front
+let forced = false; // opened from its icon outside the game
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   // Starting the app again with --recipes opens the recipe window, for people who'd rather use a shortcut icon.
-  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : show()));
+  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : open()));
   app.whenReady().then(start);
 }
 
@@ -30,13 +47,14 @@ function start() {
   settings = settingsFile.load(settingsPath);
   createWindow();
   createTray();
-  position.watch((where) => win.webContents.send('position', where));
+  mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
-  const failed = registerKeys();
-  if (failed.length) {
-    dialog.showErrorBox('Shortcut already in use',
-      `Another program is using ${failed.join(' and ')}. Open the overlay from its icon near the clock and choose a different shortcut under Settings.`);
-  }
+  replaceTakenKeys();
+  const old = update.replaced(process.argv, process.env.PORTABLE_EXECUTABLE_FILE, app.getVersion());
+  if (old) update.removeOld(old);
+  // One question at a time.
+  checkMod().finally(() => { if (settings.updates) checkUpdate(); });
+  if (away) globalShortcut.unregisterAll();
 }
 
 function createWindow() {
@@ -74,8 +92,18 @@ function createWindow() {
   win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
     done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
   });
-  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
-  win.once('ready-to-show', () => show());
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); putAway(); } });
+  // Wait for the game, then start out of the way, with the list a shortcut away.
+  if (settings.onlyInGame) away = 'locked';
+  win.once('ready-to-show', () => {
+    if (away) {
+      tray.displayBalloon?.({
+        title: 'Dragonwilds Overlay is ready', iconType: 'none',
+        content: `${notice && `${notice} `}It opens with the game's map. Anywhere in your world, ${settings.lockKey} opens it too. Click this icon to open it now.`,
+      });
+    } else show();
+    watchGame();
+  });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -84,15 +112,236 @@ function createTray() {
   tray.setToolTip('Dragonwilds Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
-    { label: 'Play with overlay', click: () => setLocked(!locked) },
+    { label: 'Play with overlay', click: toggleLock },
     { type: 'separator' },
     { label: 'Quit', click: quit },
   ]));
   tray.on('click', toggle);
 }
 
+// ---- The game mod ---------------------------------------------------------
+let modState = { status: 'checking' }; // status: checking, nogame, missing, old, ready. Also game, busy, message.
+
+let triedFolder = null; // the running game's folder, once looked at
+
+function setMod(change) {
+  modState = { ...modState, ...change };
+  win.webContents.send('mod', modState);
+}
+
+async function download(url) {
+  try {
+    const res = await net.fetch(url, { headers: { 'User-Agent': 'dragonwilds-map-overlay' }, signal: AbortSignal.timeout(120000) });
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    console.error('Mod loader not downloaded:', e.message);
+    throw new Error('The mod loader couldn\'t be downloaded. Check your internet connection, then try again under Settings.');
+  }
+}
+
+// Looks for the game and its mod. An older copy of the mod is replaced, and a missing one is offered.
+async function checkMod() {
+  setMod({ busy: true });
+  const game = await modinstall.findGame([settings.gameFolder, seen?.folder]);
+  const status = game ? modinstall.check(game) : 'nogame';
+  setMod({ game, status, busy: false });
+  if (status === 'old') await installMod();
+  else if (status === 'missing' && settings.askMod) await offerMod();
+}
+
+async function offerMod() {
+  setMod({ busy: true });
+  const options = {
+    type: 'question', title: 'Dragonwilds Overlay', message: 'Install the game mod?',
+    detail: 'It lets the minimap follow you and puts the markers on the game\'s own map. The overlay works without it.\n\n'
+      + 'This downloads UE4SS, a free mod loader made by other people (9 MB, from GitHub), and puts it and the mod in the game\'s folder. '
+      + 'You can remove the mod under Settings.\n\nThe game\'s makers don\'t allow unfair advantages in multiplayer, so consider removing it before joining other people\'s servers.',
+    buttons: ['Install', 'Not now'], defaultId: 0, cancelId: 1, noLink: true, checkboxLabel: 'Don\'t ask again',
+  };
+  // Over our own window if it's showing, because that covers everything else.
+  const { response, checkboxChecked } = await (win.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  setMod({ busy: false });
+  if (response === 0) await installMod();
+  else if (checkboxChecked) saveSettings({ askMod: false });
+}
+
+async function installMod() {
+  const { game, status } = modState;
+  if (!game || modState.busy) return;
+  setMod({ busy: true, message: status === 'missing' ? 'Installing…' : '' });
+  let message;
+  try {
+    await modinstall.install(game, download);
+    message = `The game mod is ${status === 'old' ? 'updated' : 'installed'}. If the game is open, restart it.`;
+    saveSettings({ askMod: true });
+  } catch (e) {
+    console.error('Mod not installed:', e.message);
+    message = /^E(PERM|ACCES|BUSY)$/.test(e.code) ? 'Windows didn\'t allow changes to the game\'s folder. Close the game and try again under Settings.'
+      : `The game mod couldn't be installed. ${e.message}`;
+  }
+  setMod({ busy: false, status: modinstall.check(game), message });
+  tray.displayBalloon?.({ title: 'Dragonwilds Overlay', iconType: 'none', content: message });
+}
+
+// ---- New versions ------------------------------------------------------------
+let updateState = {}; // text, and version if there is a newer one, and busy
+let found = null; // the newer version, from update.js
+
+function setUpdate(change) {
+  updateState = { ...updateState, ...change };
+  win.webContents.send('update', updateState);
+}
+
+// asked: the player pressed the button, so always answer.
+async function checkUpdate(asked = false) {
+  setUpdate({ busy: true, text: 'Looking for a new version…' });
+  let text = '';
+  try {
+    const latest = await update.newest(net.fetch);
+    found = latest && update.isNewer(latest.version, app.getVersion()) ? latest : null;
+    text = found ? `Version ${found.version} is out.` : latest ? 'You have the newest version.' : 'No newer version has been published.';
+  } catch (e) {
+    console.warn('No answer about new versions:', e.message);
+    text = 'Couldn\'t look for a new version. Check your internet connection.';
+  }
+  setUpdate({ busy: false, text, version: found?.version });
+  if (found && !asked && settings.skipVersion !== found.version) await offerUpdate();
+}
+
+async function offerUpdate() {
+  const { version } = found;
+  const options = {
+    type: 'question', title: 'Dragonwilds Overlay', message: 'There\'s a new version out. Want to update?',
+    detail: `You have ${app.getVersion()}. The new one is ${version}. The overlay downloads it and restarts. Your settings stay.`,
+    buttons: ['Update', 'Later', 'Skip this version'], defaultId: 0, cancelId: 1, noLink: true,
+  };
+  const { response } = await (win.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+  if (response === 0) await installUpdate();
+  else if (response === 2) saveSettings({ skipVersion: version });
+}
+
+async function installUpdate() {
+  if (!found || updateState.busy) return;
+  const self = process.env.PORTABLE_EXECUTABLE_FILE;
+  // Started from its source code, there's no .exe to replace.
+  if (!self) { shell.openExternal(update.PAGE); return; }
+  const say = (part) => {
+    const text = `Downloading version ${found.version}: ${Math.floor(part * 100)}%`;
+    if (text === updateState.text) return;
+    setUpdate({ busy: true, text });
+    tray.setToolTip(text);
+  };
+  say(0);
+  try {
+    const file = await update.download(net.fetch, found, path.dirname(self), say);
+    // Let the new one be the only one running.
+    app.releaseSingleInstanceLock();
+    await update.start(file, self);
+    quit();
+  } catch (e) {
+    console.error('Not updated:', e.message);
+    app.requestSingleInstanceLock();
+    const text = `The update didn't work, so you still have ${app.getVersion()}. Try again under Settings, or download it from the project's GitHub page.`;
+    setUpdate({ busy: false, text });
+    tray.setToolTip('Dragonwilds Overlay');
+    tray.displayBalloon?.({ title: 'Dragonwilds Overlay', iconType: 'none', content: text });
+  }
+}
+
+ipcMain.handle('update:action', async (_e, name) => {
+  if (updateState.busy) return;
+  if (name === 'check') await checkUpdate(true);
+  else if (name === 'install') await installUpdate();
+});
+
+function saveSettings(change) {
+  settings = settingsFile.clean({ ...settings, ...change });
+  settingsFile.save(settingsPath, settings);
+}
+
+ipcMain.handle('mod:action', async (_e, name) => {
+  if (modState.busy) return;
+  if (name === 'install') await installMod();
+  else if (name === 'remove' && modState.game) {
+    try {
+      modinstall.remove(modState.game);
+      saveSettings({ askMod: false });
+      setMod({ status: modinstall.check(modState.game), message: 'The mod is removed. If the game is open, restart it.' });
+    } catch { setMod({ message: 'Windows didn\'t allow the mod to be removed. Close the game and try again.' }); }
+  } else if (name === 'find') {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: 'Choose the RSDragonwilds folder', properties: ['openDirectory'] });
+    if (!filePaths[0]) return;
+    const game = await modinstall.findGame([filePaths[0]], null);
+    if (!game) { setMod({ message: 'The game isn\'t in that folder. In Steam, right-click the game, then Manage, Browse local files, to see where it is.' }); return; }
+    saveSettings({ gameFolder: game });
+    setMod({ game, status: modinstall.check(game), message: '' });
+    if (modState.status === 'old') await installMod();
+  }
+});
+
+// Hides everything while the player isn't in the game, and puts it back afterwards.
+function watchGame() {
+  const isPresent = presence.create();
+  let misses = 0;
+  setInterval(() => {
+    if (quitting) return;
+    let present = true;
+    // The running game shows where it is, if it wasn't found before.
+    if (!modState.game && !modState.busy && seen?.folder && seen.folder !== triedFolder) {
+      triedFolder = seen.folder;
+      checkMod();
+    }
+    if (settings.onlyInGame) {
+      // If Windows can't be asked, showing too much is better than never showing.
+      try { seen = presence.look(); present = isPresent(seen, mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
+    }
+    if (present) {
+      misses = 0;
+      forced = false;
+      if (away) comeBack();
+    // Nothing is in front for a moment while focus moves, so be sure before hiding.
+    } else if (++misses > 1 && !away && !forced) leave();
+  }, 250);
+}
+
+function leave() {
+  away = peek ? 'peek' : win.isVisible() && !tucked ? (locked ? 'locked' : 'open') : 'hidden';
+  awayPeek = peek;
+  if (peek) { peek = null; win.webContents.send('peek', false); }
+  win.hide();
+  // Other programs may want the same keys.
+  globalShortcut.unregisterAll();
+}
+
+function comeBack() {
+  const before = away;
+  const withMap = onMap;
+  away = null;
+  registerKeys();
+  if (before === 'locked') setLocked(true);
+  else if (before === 'hidden') hide();
+  else if (before === 'open' || before === 'peek') {
+    setLocked(false);
+    moveToMouseScreen();
+    // The game has only just come to the front, so leave it there.
+    win.showInactive();
+    win.setAlwaysOnTop(true, 'screen-saver');
+    if (before === 'peek') {
+      peek = awayPeek;
+      win.webContents.send('peek', true);
+    }
+    onMap = withMap;
+  }
+}
+
 function show() {
   if (!win) return;
+  if (away) {
+    away = null;
+    forced = true;
+    registerKeys();
+  }
   moveToMouseScreen();
   setLocked(false);
   win.show();
@@ -104,27 +353,78 @@ function moveToMouseScreen() {
   win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
 }
 
+function doneTyping() {
+  if (!typing) return;
+  typing = false;
+  if (!away) registerKeys();
+}
+
 function hide() {
+  doneTyping();
+  // Stay ready for the game's map, to put the Open button on it.
+  if (settings.follow && !forced && !away) { setLocked(true, { tuck: true }); return; }
   setLocked(false);
   win.hide();
+  if (forced) waitForGame();
+}
+
+// The player's own choice to open or hide it also counts for the next time the game's map opens.
+function open() {
+  mapWanted = true;
+  show();
+}
+
+function putAway() {
+  if (!forced) mapWanted = false;
+  hide();
 }
 
 function toggle() {
-  if (win.isVisible()) hide();
-  else show();
+  if (!win.isVisible() || tucked || (locked && mapOpen)) open();
+  else putAway();
+}
+
+function toggleLock() {
+  if (locked && !tucked) { mapWanted = true; setLocked(false); } else play();
+}
+
+function play() {
+  if (mapOpen) mapWanted = false;
+  setLocked(true);
+}
+
+// Opens and closes the overlay together with the game's map.
+function matchMap() {
+  if (away || forced || peek) return;
+  // The game keeps the keyboard, so its own key still closes the map.
+  if (mapOpen && mapWanted && locked) setLocked(false, { focus: false });
+  else if (!mapOpen && onMap && !locked && win.isVisible()) setLocked(true);
+}
+
+// Done with it outside the game, so be ready for the next time in it.
+function waitForGame() {
+  forced = false;
+  away = 'locked';
+  win.hide();
+  globalShortcut.unregisterAll();
 }
 
 // Locked means the markers stay on screen but every click and key goes to the game.
-function setLocked(value) {
+function setLocked(value, { tuck = false, focus = true } = {}) {
   if (!win) return;
+  if (value && (forced || away)) { waitForGame(); return; }
+  const before = locked;
   locked = value;
+  tucked = tuck;
+  onMap = !value && mapOpen;
+  if (value) doneTyping();
   if (peek) { peek = null; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   if (value) {
     // Hiding hands focus back to the game. Showing inactive then leaves it there.
-    if (win.isVisible()) win.hide();
-    else moveToMouseScreen();
+    if (!win.isVisible()) moveToMouseScreen();
+    else if (!before) win.hide();
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -132,9 +432,9 @@ function setLocked(value) {
     win.setFocusable(true);
     // Changing focusable on Windows can put the window back in the taskbar.
     win.setSkipTaskbar(true);
-    if (win.isVisible()) win.focus();
+    if (focus && win.isVisible()) win.focus();
   }
-  win.webContents.send('locked', value);
+  win.webContents.send('locked', value, tuck, ++switches);
 }
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
@@ -142,7 +442,7 @@ function toggleRecipes() {
   if (peek) endPeek();
   else if (win.isVisible() && !locked) win.webContents.send('key', 'recipesKey');
   else {
-    const before = locked ? 'locked' : 'hidden';
+    const before = locked && !tucked ? 'locked' : 'hidden';
     show();
     peek = before;
     win.webContents.send('peek', true);
@@ -152,6 +452,7 @@ function toggleRecipes() {
 function endPeek() {
   if (peek === 'locked') setLocked(true);
   else if (peek) hide();
+  matchMap(); // it may have opened or closed meanwhile
 }
 
 function registerKeys() {
@@ -159,13 +460,32 @@ function registerKeys() {
   const failed = [];
   for (const name of settingsFile.KEYS) {
     const key = settings[name];
-    if (!key) continue;
-    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked), recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
+    if (!key || (typing && settingsFile.types(key))) continue;
+    const action = { toggleKey: toggle, lockKey: toggleLock, recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
     let ok = false;
     try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
     if (!ok) failed.push(key);
   }
   return failed;
+}
+
+// Another program may already have one of our shortcuts, so move to a free one and say so.
+function replaceTakenKeys() {
+  const changes = [];
+  for (const old of registerKeys()) {
+    const name = settingsFile.KEYS.find((k) => settings[k] === old);
+    const free = settingsFile.spares(old).find((key) => {
+      if (settingsFile.KEYS.some((k) => settings[k] === key)) return false;
+      try { return globalShortcut.register(key, () => {}); } catch { return false; }
+    });
+    if (free) settings = { ...settings, [name]: free };
+    changes.push(free ? `Another program uses ${old}, so ${settingsFile.NAMES[name]} is now ${free}.`
+      : `Another program uses ${old}, so ${settingsFile.NAMES[name]} has no working shortcut.`);
+  }
+  if (!changes.length) return;
+  notice = `${changes.join(' ')} You can change it under Settings.`;
+  settingsFile.save(settingsPath, settings);
+  registerKeys();
 }
 
 function quit() {
@@ -174,7 +494,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), hasMod: position.hasMod() }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
@@ -189,6 +509,15 @@ ipcMain.handle('settings:set', (_e, change) => {
   const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
   settings = settingsFile.clean({ ...settings, ...change, ...keys });
   settingsFile.save(settingsPath, settings);
+  // Don't vanish while the setting itself is being changed.
+  if (change.onlyInGame) forced = win.isVisible();
+});
+ipcMain.handle('keys:typing', (_e, value) => {
+  if (!value) doneTyping();
+  else if (!typing && !away && !locked) {
+    typing = true;
+    registerKeys();
+  }
 });
 ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
 ipcMain.handle('keys:set', (_e, name, key) => {
@@ -208,19 +537,46 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 });
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.
-ipcMain.handle('mouse:through', (_e, value) => {
-  if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
+ipcMain.handle('mouse:through', (_e, value, after) => {
+  // Decided before the window heard about the last change, so it no longer holds. Obeying it would
+  // leave the two sides disagreeing, and the overlay deaf to the mouse.
+  if (after !== switches) return;
+  // While playing, only the Open button does, and only on the game's map.
+  if (!locked || mapOpen) win.setIgnoreMouseEvents(value === true, { forward: true });
 });
 ipcMain.handle('peek:end', () => endPeek());
-ipcMain.handle('overlay:show', () => show());
-ipcMain.handle('overlay:hide', () => hide());
-ipcMain.handle('overlay:lock', () => setLocked(true));
+ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });
+// Done looking at the map: back to just the recipe window, over whatever was there before.
+ipcMain.handle('peek:again', () => {
+  if (!pingFrom || locked || !win.isVisible()) return;
+  peek = pingFrom;
+  win.webContents.send('peek', true);
+});
+ipcMain.handle('overlay:hide', () => putAway());
+ipcMain.handle('overlay:lock', () => play());
+ipcMain.handle('overlay:open', () => {
+  mapWanted = true;
+  if (locked) setLocked(false, { focus: false });
+});
+ipcMain.handle('game-map', (_e, value) => {
+  mapOpen = value === true;
+  matchMap();
+});
 ipcMain.handle('overlay:quit', () => quit());
 ipcMain.handle('wiki:open', (_e, page) => {
   if (typeof page !== 'string' || !page) return;
   shell.openExternal(`${WIKI}/w/${encodeURIComponent(page.replaceAll(' ', '_'))}`);
-  // The browser would open behind the always-on-top overlay.
-  hide();
+  // The browser opens behind the always-on-top overlay. While the game is being watched, the overlay
+  // steps aside by itself and comes back as it was. Otherwise, or if no browser shows up, hide it.
+  if (!settings.onlyInGame || forced || !seen?.known) { hide(); return; }
+  clearInterval(browserWait);
+  const until = Date.now() + 4000;
+  browserWait = setInterval(() => {
+    const opened = away || seen?.front === 'other';
+    if (!opened && Date.now() < until) return;
+    clearInterval(browserWait);
+    if (!opened && win.isVisible() && !locked) hide();
+  }, 100);
 });
 
 app.on('will-quit', () => {

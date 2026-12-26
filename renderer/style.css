@@ -66,7 +66,7 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 
 #panel {
   position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
-  display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: hidden;
+  display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
 .search { padding: 12px 12px 8px; }
 input[type=search] {
@@ -94,7 +94,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 #list h3 { font-size: 13px; font-weight: 600; color: var(--gold); margin: 12px 6px 4px; }
 #list p.empty { color: var(--dim); margin: 16px 6px; }
 
-.row { display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+/* Positioned, so the hidden tick box stays in its row. Otherwise it sticks out of the panel, and clicking a row
+   far down the list scrolls the whole panel to it. */
+.row { position: relative; display: flex; align-items: center; gap: 9px; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
 .row:hover { background: var(--raised); }
 .row input { position: absolute; opacity: 0; }
 .row:has(input:focus-visible) { outline: 2px solid var(--gold); }
@@ -106,10 +108,16 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 .swatch { width: 14px; height: 14px; flex: none; }
 .swatch path { fill: none; stroke: var(--dim); stroke-width: 1.5; }
 .row:has(input:checked) .swatch path { fill: var(--c); stroke: var(--c); }
+.row .find { flex: none; display: flex; padding: 3px; border-color: transparent; background: none; }
+.row .find:hover { border-color: var(--gold); }
+.find svg { width: 18px; height: 18px; fill: none; stroke: var(--dim); stroke-width: 1.6; }
+.find .dot { fill: var(--dim); stroke: none; }
+.find:hover svg { stroke: var(--gold); }
 .quest .about { margin: 2px 6px 10px 39px; color: var(--dim); }
 .quest .about p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .quest .about b { color: var(--ink); font-weight: 600; }
 .quest .about div { display: flex; gap: 16px; }
+.quest .about .spots { flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px; }
 .more { background: none; border: 0; padding: 2px 6px; color: var(--dim); }
 footer { display: flex; justify-content: space-between; padding: 6px 8px; border-top: 1px solid var(--line); }
 
@@ -130,13 +138,37 @@ kbd { font: inherit; color: var(--dim); margin-left: 4px; }
   background: var(--ground); border: 1px solid var(--gold); border-radius: 8px; padding: 12px 18px; font-size: 16px;
 }
 #hint.bad { border-color: var(--bad); }
+#ping {
+  position: absolute; z-index: 1001; bottom: 32px; left: calc(50% + 181px); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 400px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--ground); border: 1px solid var(--gold); border-radius: 8px; padding: 10px 12px 10px 18px;
+}
+#ping-text { margin-right: 8px; }
+.locked #ping, .peek #ping { display: none; }
+/* Where Hide was, on the game's map only. */
+#reopen { position: absolute; z-index: 1000; top: 16px; right: 16px; display: none; padding: 10px 14px; background: var(--ground); }
+.on-map.locked #reopen { display: block; }
+.tucked #map, .tucked #mini, .tucked #pins { display: none; }
+.ping { pointer-events: none; }
+.ping::before, .ping::after { content: ''; position: absolute; inset: 0; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgb(12 16 13 / .7); }
+.ping::after { animation: ping 1.6s ease-out infinite; }
+@keyframes ping { from { transform: scale(1); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ping::after { animation: none; } }
 .aligning #panel, .aligning #bar, .locked #panel, .locked #bar, .locked #hint { display: none; }
 .aligning #map { cursor: crosshair; }
 
 dialog { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: 400px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h3 { font-size: 14px; margin: 16px 0 4px; color: var(--gold); }
-#settings { max-height: calc(100vh - 40px); overflow-y: auto; }
+#settings { position: absolute; z-index: 1100; margin: 0; inset: 16px auto auto 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+#settings { scrollbar-color: var(--line) transparent; padding-bottom: 0; }
+#settings form { position: sticky; bottom: 0; margin: 12px 0 0; padding: 10px 0 14px; background: var(--ground); }
+#settings.right { inset: 16px 16px auto auto; }
+#settings p { color: var(--dim); }
+#key-notice button { margin-left: 4px; padding: 2px 10px; }
+/* The minimap is for playing. With the full overlay open, only Settings brings it up, to arrange it. */
+body:not(.locked):not(.peek):not(.arranging) #mini { display: none; }
+.arranging #mini { display: flex !important; visibility: visible !important; z-index: 1110; }
+.arranging #mini .leaflet-overlay-pane { visibility: visible !important; }
 #native-state { color: var(--dim); }
 /* The game is drawing the markers. Ours stay, unseen, so that hovering still names them. */
 .game.native #map .leaflet-overlay-pane { opacity: 0; }
@@ -183,4 +215,28 @@ dialog form { text-align: right; margin-top: 16px; }
 .mat { display: flex; align-items: center; gap: 8px; }
 .mat b { color: var(--gold); }
 
-#mod-old { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }
+#mod-old, #key-notice { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--gold); border-radius: 5px; }
+#recipe-detail p.where { color: var(--ink); max-width: 75ch; margin-top: 14px; }
+.way-top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.source { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px 56px; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); min-height: 44px; }
+.source small { display: block; color: var(--dim); font-size: 13px; }
+.sources > .link { padding: 8px 0; }
+
+/* ---- Pinned recipes ---- */
+/* Above the minimap, which is bigger and so can still be reached if they overlap. */
+#pins { position: absolute; z-index: 1060; width: 250px; }
+#pins-bar { display: flex; align-items: center; padding: 2px 4px 2px 12px; cursor: move; user-select: none; touch-action: none; background: var(--ground); border-radius: 6px 6px 0 0; }
+#pins-bar span { flex: 1; color: var(--dim); }
+#pin-list { background: rgb(24 29 26 / .88); border-radius: 0 0 6px 6px; max-height: calc(100vh - 60px); overflow: hidden auto; scrollbar-width: none; }
+.pin { padding: 8px 12px 10px; }
+.pin + .pin { border-top: 1px solid var(--line); }
+.pin header { display: flex; align-items: center; gap: 6px; }
+.pin-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; text-align: left; }
+.pin small { display: block; color: var(--dim); font-size: 13px; margin: 2px 0 4px; }
+.pin p { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+.pin p b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Like the minimap: the controls go while playing, and what is left stays where it was. */
+.locked #pins-bar, .locked .unpin { visibility: hidden; }
+.locked #pin-list { border-radius: 6px; }
+.pins-in-menu.locked #pins, .tracking.locked #pins, .aligning #pins { display: none; }
+button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; padding: 0; }

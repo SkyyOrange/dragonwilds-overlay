@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const Align = require('../../src/align');
 const settings = require('../../src/settings');
 
@@ -36,9 +38,125 @@ test('settings round-trip, and damaged or odd files fall back safely', () => {
   assert.strictEqual(settings.load(file).opacity, 0.5);
   fs.writeFileSync(file, '{"opacity": 99, "enabled": "x", "views": {"own": {"lat": "a"}}, "mode": 4}');
   const s = settings.load(file);
-  assert.deepStrictEqual([s.opacity, s.enabled, s.views, s.mode], [1, [], {}, 'own']);
+  assert.deepStrictEqual([s.opacity, s.enabled, s.views, s.mode], [1, [], {}, 'game']);
   fs.writeFileSync(file, '{oops');
   assert.deepStrictEqual(settings.load(file), settings.DEFAULTS);
+});
+
+test('only shortcuts that type something stop for a text box', () => {
+  assert.deepStrictEqual(['J', 'Shift+J', 'num5', '`', 'Home', 'Alt+J', 'Ctrl+Shift+J', 'F8', 'Shift+F8'].map(settings.types),
+    [true, true, true, true, true, false, false, false, false]);
+});
+
+// Makes a small zip file.
+function zipOf(files) {
+  const parts = [];
+  const list = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const packed = zlib.deflateRawSync(Buffer.from(text));
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(packed.length, 20);
+    entry.writeUInt32LE(text.length, 24);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(at, 42);
+    parts.push(head, Buffer.from(name), packed);
+    list.push(entry, Buffer.from(name));
+    at += 30 + name.length + packed.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, ...list, end]);
+}
+
+test('the game mod is found, installed, updated and removed, and nothing else is touched', async () => {
+  const m = require('../../src/modinstall');
+  const steam = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-steam-'));
+  const second = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-games-'));
+  assert.strictEqual(await m.findGame([], steam), null);
+  fs.mkdirSync(path.join(steam, 'steamapps'));
+  fs.writeFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), `"libraryfolders"{"1"{"path" "${second.replaceAll('\\', '\\\\')}"}}`);
+  const game = path.join(second, 'steamapps', 'common', 'RSDragonwilds', 'RSDragonwilds', 'Binaries', 'Win64');
+  fs.mkdirSync(game, { recursive: true });
+  fs.writeFileSync(path.join(game, 'RSDragonwilds-Win64-Shipping.exe'), '');
+  assert.strictEqual(await m.findGame([], steam), game);
+  assert.strictEqual(await m.findGame([path.join(second, 'steamapps', 'common', 'RSDragonwilds')], null), game);
+  assert.strictEqual(m.check(game), 'missing');
+
+  const zip = zipOf({ 'dwmapi.dll': 'loader', 'ue4ss/UE4SS.dll': 'dll', 'ue4ss/Mods/mods.txt': 'CheatManagerEnablerMod : 1\nConsoleEnablerMod : 1\nBPModLoaderMod : 1\n' });
+  const sha = crypto.createHash('sha256').update(zip).digest('hex');
+  const read = (...p) => fs.readFileSync(path.join(game, ...p), 'utf8');
+  await assert.rejects(m.install(game, async () => zip), /isn't the expected file/);
+  assert.deepStrictEqual(fs.readdirSync(game), ['RSDragonwilds-Win64-Shipping.exe'], 'a wrong download changes nothing');
+  assert.strictEqual(await m.install(game, async () => zip, sha), true);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('ue4ss', 'Mods', 'mods.txt'), 'CheatManagerEnablerMod : 0\nConsoleEnablerMod : 0\nBPModLoaderMod : 1\n');
+
+  // An older mod is replaced without downloading anything or changing the loader's settings.
+  const lua = path.join(game, 'ue4ss', 'Mods', 'DragonwildsOverlay', 'Scripts', 'main.lua');
+  fs.writeFileSync(lua, '-- before versions');
+  fs.writeFileSync(path.join(game, 'ue4ss', 'Mods', 'mods.txt'), 'mine');
+  assert.strictEqual(m.check(game), 'old');
+  assert.strictEqual(await m.install(game, () => assert.fail('no download needed')), false);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('ue4ss', 'Mods', 'mods.txt'), 'mine');
+
+  m.remove(game);
+  assert.strictEqual(m.check(game), 'missing');
+  assert.ok(!fs.existsSync(path.join(game, 'ue4ss', 'Mods', 'DragonwildsOverlay')));
+  assert.strictEqual(read('dwmapi.dll'), 'loader', 'other mods may need it');
+
+  // Someone else's dwmapi.dll stays.
+  fs.rmSync(path.join(game, 'ue4ss'), { recursive: true });
+  await assert.rejects(m.install(game, async () => zip, sha), /Another mod loader/);
+  assert.strictEqual(read('dwmapi.dll'), 'loader');
+
+  // UE4SS's own, left behind when the rest was deleted, is replaced. Unless it points to another folder.
+  const left = Buffer.concat([Buffer.from('MZ'), Buffer.from('UE4SS Injection Proxy', 'utf16le')]);
+  fs.writeFileSync(path.join(game, 'dwmapi.dll'), left);
+  assert.strictEqual(m.check(game), 'missing');
+  fs.writeFileSync(path.join(game, 'override.txt'), 'D:\\ue4ss');
+  await assert.rejects(m.install(game, async () => zip, sha), /Another mod loader/);
+  assert.ok(fs.readFileSync(path.join(game, 'dwmapi.dll')).equals(left));
+  fs.rmSync(path.join(game, 'override.txt'));
+  assert.strictEqual(await m.install(game, async () => zip, sha), true);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('dwmapi.dll'), 'loader');
+});
+
+test('new versions are recognised, and only an older copy of the app is deleted', async () => {
+  const u = require('../../src/update');
+  assert.deepStrictEqual([['0.14.0', '0.13.9'], ['1.0.0', '0.99.99'], ['0.14.0', '0.14.0'], ['0.9.0', '0.14.0']].map(([a, b]) => u.isNewer(a, b)), [true, true, false, false]);
+  const asset = {
+    name: 'DragonwildsOverlay-0.15.0.exe', digest: `sha256:${'a'.repeat(64)}`,
+    browser_download_url: 'https://github.com/SkyyOrange/dragonwilds-overlay/releases/download/v0.15.0/DragonwildsOverlay-0.15.0.exe',
+  };
+  assert.strictEqual(u.parse({ assets: [{ name: 'notes.txt' }, asset] }).version, '0.15.0');
+  for (const wrong of [{ digest: null }, { browser_download_url: 'https://example.com/a.exe' }, { name: '../DragonwildsOverlay-0.15.0.exe' }]) {
+    assert.strictEqual(u.parse({ assets: [{ ...asset, ...wrong }] }), null);
+  }
+  assert.strictEqual(await u.newest(async () => new Response('', { status: 404 })), null);
+  await assert.rejects(u.newest(async () => new Response('', { status: 403 })), /403/);
+
+  const at = (name) => path.join(os.tmpdir(), name);
+  const self = at('DragonwildsOverlay-0.15.0.exe');
+  const old = (file) => u.replaced(['x', `--replaces=${file}`], self, '0.15.0');
+  assert.strictEqual(old(at('DragonwildsOverlay-0.14.0.exe')), at('DragonwildsOverlay-0.14.0.exe'));
+  for (const file of [self, at('DragonwildsOverlay-0.16.0.exe'), at('other.exe'), path.join(os.tmpdir(), 'sub', 'DragonwildsOverlay-0.14.0.exe')]) assert.strictEqual(old(file), null);
+  assert.strictEqual(u.replaced(['x'], self, '0.15.0'), null);
+});
+
+test('zip files with unsafe names are refused', () => {
+  const { unzip } = require('../../src/unzip');
+  assert.throws(() => unzip(zipOf({ '../out.txt': 'x' })), /Unsafe/);
+  assert.throws(() => unzip(Buffer.from('nope')), /Not a zip/);
 });
 
 test('wiki parsing', async () => {
@@ -81,11 +199,12 @@ test('track finds the view most matches agree on, and rejects scattered ones', (
 
 test('position lines are read only when complete and real', () => {
   const { parse } = require('../../src/position');
-  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, menu: false, old: true });
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, world: true, menu: false, old: true });
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 menu end\n').menu, true);
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').menu, false);
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').old, false);
-  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', '0.0 0.0 0.0 0.0 4 end', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
+  assert.strictEqual(parse('0.0 0.0 0.0 0.0 4 menu end').world, false);
+  for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);
 });
 
 test('marker lists for the game are complete, limited, and clean up after themselves', () => {
@@ -116,6 +235,30 @@ test('recipes are read from wiki pages, including untidy ones', async () => {
   assert.strictEqual(categorise('Food', 'Grill'), 'Food and potions');
 });
 
+test('sources are read from the wiki, best chance first', async () => {
+  const s = await import('../../scripts/source-parse.mjs');
+  assert.deepStrictEqual(['Always', '1/4', '20/100', 'Varies', undefined].map(s.chance), [1, 0.25, 0.2, null, null]);
+  assert.deepStrictEqual([['Flax (Farming)', 'other'], ['Zogre', 'combat'], ['Chest (Fellhollow)', 'other'], ['Goblin Pack', 'other'], ['Coal Node', 'other']].map((a) => s.kindOf(...a)),
+    ['farm', 'mob', 'loot', 'loot', 'gather']);
+  assert.deepStrictEqual(s.mergeDrops([{ from: 'A', qty: '1', share: 0.1 }, { from: 'B', qty: '2', share: 0.5 }, { from: 'A', qty: '3', share: 1 }]),
+    [{ from: 'A', qty: '3', share: 1, upTo: true }, { from: 'B', qty: '2', share: 0.5 }]);
+  assert.deepStrictEqual(s.placesOf("{{Infobox Monster\n|location1 = * [[A]]\n* [[Cave|B]] in [[C]]\n|location2 = [[A]]<br>D\n}}"), ['A', 'B in C', 'D']);
+  assert.strictEqual(s.hintFrom("{{Infobox Item|name=X}}\n'''X''' is [[red]]. It is found in [[Y]].\n\n==More=="), 'It is found in Y.');
+});
+
+test('every ingredient that nobody makes says where to get it', () => {
+  const read = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, `../../data/${n}.json`), 'utf8'));
+  const { recipes } = read('recipes');
+  const { items, places } = read('sources');
+  const made = new Set(recipes.flatMap((r) => [r.out, r.picture]));
+  for (const name of new Set(recipes.flatMap((r) => r.mats.map((m) => m[0])))) {
+    const s = items[name];
+    if (!made.has(name)) assert.ok(s?.from || s?.sold || s?.hint, name);
+  }
+  assert.deepStrictEqual(items['Ascension Shard (Power Level 5)'].from.filter((f) => f[0] === 'mob').map((f) => f[1]), ['Green Dragon', 'Imaru', 'Zogre']);
+  assert.ok(!/[{}|<>]|\[\[/.test([...Object.values(places).flat(), ...Object.values(items).flatMap((i) => [i.about, i.hint])].join(' ')), 'leftover wiki markup');
+});
+
 test('shipped recipes are complete', () => {
   const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/recipes.json'), 'utf8'));
   assert.ok(data.recipes.length > 1700);
@@ -123,4 +266,24 @@ test('shipped recipes are complete', () => {
     assert.ok(r.out && r.mats.length && r.mats.every(([n, q]) => n && q > 0), r.out);
     assert.ok(!/[{}|<>]|\[\[/.test([r.out, r.at, r.learn, r.about, ...r.mats.map((m) => m[0])].join(' ')), `${r.out} has leftover wiki markup`);
   }
+});
+
+test('the player counts as in the game only in a world, with the game in front', () => {
+  const presence = require('../../src/presence');
+  const mod = (alive, inWorld) => ({ alive, inWorld });
+  const seen = (front, open = true, sameScreen = true) => ({ known: true, program: '', front, open, sameScreen });
+  const is = (...a) => presence.create()(...a);
+  assert.ok(is(seen('game'), mod(true, true), true));
+  assert.ok(!is(seen('game'), mod(true, false), true), 'main menu');
+  assert.ok(!is(seen('other'), mod(true, true), true), 'another program over the game');
+  assert.ok(is(seen('other', true, false), mod(true, true), true), 'another program on another screen');
+  assert.ok(is(seen('self'), mod(true, true), true), 'using the list');
+  assert.ok(!is(seen('self', false), mod(false, false), true), 'the game is closed');
+  assert.ok(is(seen('game'), mod(false, false), false), 'without the mod');
+  assert.ok(is({ ...seen('other', false), known: false, program: 'NewName.exe' }, mod(true, true), true), 'the game was renamed');
+  assert.ok(!is({ ...seen('other', false), known: false, program: 'explorer.exe' }, mod(true, true), true), 'the desktop');
+  // A mod that never speaks up doesn't keep the overlay away for good.
+  const isPresent = presence.create();
+  assert.ok(!isPresent(seen('game'), mod(false, false), true, 0));
+  assert.ok(isPresent(seen('game'), mod(false, false), true, presence.QUIET + 1));
 });
