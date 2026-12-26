@@ -38,7 +38,7 @@ test('settings round-trip, and damaged or odd files fall back safely', () => {
   assert.strictEqual(settings.load(file).opacity, 0.5);
   fs.writeFileSync(file, '{"opacity": 99, "enabled": "x", "views": {"own": {"lat": "a"}}, "mode": 4}');
   const s = settings.load(file);
-  assert.deepStrictEqual([s.opacity, s.enabled, s.views, s.mode], [1, [], {}, 'own']);
+  assert.deepStrictEqual([s.opacity, s.enabled, s.views, s.mode], [1, [], {}, 'game']);
   fs.writeFileSync(file, '{oops');
   assert.deepStrictEqual(settings.load(file), settings.DEFAULTS);
 });

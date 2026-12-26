@@ -15,6 +15,10 @@ let tray;
 let settings;
 let settingsPath;
 let locked = false;
+let tucked = false; // hidden, except for the Open button on the game's map. Always locked as well.
+let mapOpen = false; // the game's map is on screen
+let onMap = false; // the overlay was opened over the game's map, so it closes with it
+let mapWanted = true; // open the overlay with the game's map: from every start, until the player hides it there
 let peek = null; // 'locked' or 'hidden' while only the recipe window is open: what to go back to
 let quitting = false;
 let browserWait; // timer while a wiki page opens
@@ -30,7 +34,7 @@ let forced = false; // opened from its icon outside the game
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   // Starting the app again with --recipes opens the recipe window, for people who'd rather use a shortcut icon.
-  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : show()));
+  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : open()));
   app.whenReady().then(start);
 }
 
@@ -83,14 +87,14 @@ function createWindow() {
   win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
     done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
   });
-  win.on('close', (e) => { if (!quitting) { e.preventDefault(); hide(); } });
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); putAway(); } });
   // Wait for the game, then start out of the way, with the list a shortcut away.
   if (settings.onlyInGame) away = 'locked';
   win.once('ready-to-show', () => {
     if (away) {
       tray.displayBalloon?.({
         title: 'Dragonwilds Overlay is ready', iconType: 'none',
-        content: `${notice && `${notice} `}It appears when you're in your world. Press ${settings.lockKey} there for the list, or click this icon to open it now.`,
+        content: `${notice && `${notice} `}It opens with the game's map. Anywhere in your world, ${settings.lockKey} opens it too. Click this icon to open it now.`,
       });
     } else show();
     watchGame();
@@ -103,7 +107,7 @@ function createTray() {
   tray.setToolTip('Dragonwilds Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
-    { label: 'Play with overlay', click: () => setLocked(!locked) },
+    { label: 'Play with overlay', click: toggleLock },
     { type: 'separator' },
     { label: 'Quit', click: quit },
   ]));
@@ -226,7 +230,7 @@ function watchGame() {
 }
 
 function leave() {
-  away = peek ? 'peek' : win.isVisible() ? (locked ? 'locked' : 'open') : 'hidden';
+  away = peek ? 'peek' : win.isVisible() && !tucked ? (locked ? 'locked' : 'open') : 'hidden';
   awayPeek = peek;
   if (peek) { peek = null; win.webContents.send('peek', false); }
   win.hide();
@@ -236,9 +240,11 @@ function leave() {
 
 function comeBack() {
   const before = away;
+  const withMap = onMap;
   away = null;
   registerKeys();
   if (before === 'locked') setLocked(true);
+  else if (before === 'hidden') hide();
   else if (before === 'open' || before === 'peek') {
     setLocked(false);
     moveToMouseScreen();
@@ -249,6 +255,7 @@ function comeBack() {
       peek = awayPeek;
       win.webContents.send('peek', true);
     }
+    onMap = withMap;
   }
 }
 
@@ -278,14 +285,44 @@ function doneTyping() {
 
 function hide() {
   doneTyping();
+  // Stay ready for the game's map, to put the Open button on it.
+  if (settings.follow && !forced && !away) { setLocked(true, { tuck: true }); return; }
   setLocked(false);
   win.hide();
   if (forced) waitForGame();
 }
 
+// The player's own choice to open or hide it also counts for the next time the game's map opens.
+function open() {
+  mapWanted = true;
+  show();
+}
+
+function putAway() {
+  if (!forced) mapWanted = false;
+  hide();
+}
+
 function toggle() {
-  if (win.isVisible()) hide();
-  else show();
+  if (!win.isVisible() || tucked || (locked && mapOpen)) open();
+  else putAway();
+}
+
+function toggleLock() {
+  if (locked && !tucked) { mapWanted = true; setLocked(false); } else play();
+}
+
+function play() {
+  if (mapOpen) mapWanted = false;
+  setLocked(true);
+}
+
+// Opens and closes the overlay together with the game's map.
+function matchMap() {
+  if (away || forced || peek) return;
+  // The game keeps the keyboard, so its own key still closes the map.
+  if (mapOpen && mapWanted && locked) setLocked(false, { focus: false });
+  else if (!mapOpen && onMap && !locked && win.isVisible()) setLocked(true);
 }
 
 // Done with it outside the game, so be ready for the next time in it.
@@ -297,18 +334,21 @@ function waitForGame() {
 }
 
 // Locked means the markers stay on screen but every click and key goes to the game.
-function setLocked(value) {
+function setLocked(value, { tuck = false, focus = true } = {}) {
   if (!win) return;
   if (value && (forced || away)) { waitForGame(); return; }
+  const before = locked;
   locked = value;
+  tucked = tuck;
+  onMap = !value && mapOpen;
   if (value) doneTyping();
   if (peek) { peek = null; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   if (value) {
     // Hiding hands focus back to the game. Showing inactive then leaves it there.
-    if (win.isVisible()) win.hide();
-    else moveToMouseScreen();
+    if (!win.isVisible()) moveToMouseScreen();
+    else if (!before) win.hide();
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -316,9 +356,9 @@ function setLocked(value) {
     win.setFocusable(true);
     // Changing focusable on Windows can put the window back in the taskbar.
     win.setSkipTaskbar(true);
-    if (win.isVisible()) win.focus();
+    if (focus && win.isVisible()) win.focus();
   }
-  win.webContents.send('locked', value);
+  win.webContents.send('locked', value, tuck);
 }
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
@@ -326,7 +366,7 @@ function toggleRecipes() {
   if (peek) endPeek();
   else if (win.isVisible() && !locked) win.webContents.send('key', 'recipesKey');
   else {
-    const before = locked ? 'locked' : 'hidden';
+    const before = locked && !tucked ? 'locked' : 'hidden';
     show();
     peek = before;
     win.webContents.send('peek', true);
@@ -336,6 +376,7 @@ function toggleRecipes() {
 function endPeek() {
   if (peek === 'locked') setLocked(true);
   else if (peek) hide();
+  matchMap(); // it may have opened or closed meanwhile
 }
 
 function registerKeys() {
@@ -344,7 +385,7 @@ function registerKeys() {
   for (const name of settingsFile.KEYS) {
     const key = settings[name];
     if (!key || (typing && settingsFile.types(key))) continue;
-    const action = { toggleKey: toggle, lockKey: () => setLocked(!locked), recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
+    const action = { toggleKey: toggle, lockKey: toggleLock, recipesKey: toggleRecipes }[name] ?? (() => win.webContents.send('key', name));
     let ok = false;
     try { ok = globalShortcut.register(key, action); } catch { /* not a valid shortcut */ }
     if (!ok) failed.push(key);
@@ -421,7 +462,8 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.
 ipcMain.handle('mouse:through', (_e, value) => {
-  if (!locked) win.setIgnoreMouseEvents(value === true, { forward: true });
+  // While playing, only the Open button does, and only on the game's map.
+  if (!locked || mapOpen) win.setIgnoreMouseEvents(value === true, { forward: true });
 });
 ipcMain.handle('peek:end', () => endPeek());
 ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });
@@ -431,8 +473,16 @@ ipcMain.handle('peek:again', () => {
   peek = pingFrom;
   win.webContents.send('peek', true);
 });
-ipcMain.handle('overlay:hide', () => hide());
-ipcMain.handle('overlay:lock', () => setLocked(true));
+ipcMain.handle('overlay:hide', () => putAway());
+ipcMain.handle('overlay:lock', () => play());
+ipcMain.handle('overlay:open', () => {
+  mapWanted = true;
+  if (locked) setLocked(false, { focus: false });
+});
+ipcMain.handle('game-map', (_e, value) => {
+  mapOpen = value === true;
+  matchMap();
+});
 ipcMain.handle('overlay:quit', () => quit());
 ipcMain.handle('wiki:open', (_e, page) => {
   if (typeof page !== 'string' || !page) return;

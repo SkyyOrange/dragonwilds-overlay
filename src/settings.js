@@ -12,7 +12,7 @@ const DEFAULTS = {
   zoomOutKey: 'Alt+PageDown',
   recipesKey: 'Alt+R',
   pinsKey: 'Alt+P',
-  mode: 'own', // 'own' = our map, 'game' = markers only, over the game's map
+  mode: 'game', // 'own' = our map, 'game' = markers only, over the game's map
   onlyInGame: true, // stay hidden on the desktop and at the game's main menu
   opacity: 0.9,
   markerSize: 1,
@@ -85,7 +85,7 @@ function clean(s) {
   }
   return {
     ...Object.fromEntries(KEYS.map((k) => [k, typeof s[k] === 'string' ? s[k] : DEFAULTS[k]])),
-    mode: s.mode === 'game' ? 'game' : 'own',
+    mode: s.mode === 'own' ? 'own' : 'game',
     opacity: within(s.opacity, 0.2, 1, DEFAULTS.opacity),
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     mini: cleanMini(s.mini),

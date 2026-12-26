@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('overlay', {
   peekAgain: () => ipcRenderer.invoke('peek:again'),
   endPeek: () => ipcRenderer.invoke('peek:end'),
   onPeek: (fn) => ipcRenderer.on('peek', (_e, value) => fn(value)),
+  open: () => ipcRenderer.invoke('overlay:open'),
+  gameMap: (value) => ipcRenderer.invoke('game-map', value),
   hide: () => ipcRenderer.invoke('overlay:hide'),
   lock: () => ipcRenderer.invoke('overlay:lock'),
   quit: () => ipcRenderer.invoke('overlay:quit'),
@@ -25,5 +27,5 @@ contextBridge.exposeInMainWorld('overlay', {
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
   modAction: (name) => ipcRenderer.invoke('mod:action', name),
   onMod: (fn) => ipcRenderer.on('mod', (_e, value) => fn(value)),
-  onLocked: (fn) => ipcRenderer.on('locked', (_e, value) => fn(value)),
+  onLocked: (fn) => ipcRenderer.on('locked', (_e, value, tucked) => fn(value, tucked)),
 });

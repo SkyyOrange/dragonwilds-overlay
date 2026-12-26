@@ -2,6 +2,7 @@
 /* global overlay */
 (function () {
   const IDLE_MS = 1200; // between looks while the game's map isn't open
+  const HURRY_MS = 250;
   let worker;
   let stream;
   let video;
@@ -9,6 +10,9 @@
   let run = 0; // changes on every start and stop, so late answers are ignored
   let onResult;
   let fresh = false;
+  let asked = false; // the worker is busy with a frame
+  let every = false; // look at every frame, not just now and then
+  let hurry = 0; // until when to look more often, because the map may be opening
   let seen = 0; // when the newest frame arrived
 
   async function openScreen() {
@@ -26,6 +30,7 @@
     // Nothing on screen changed, so the last answer still holds.
     if (!fresh || !video.videoWidth) { timer = setTimeout(look, 4, mine); return; }
     fresh = false;
+    asked = true;
     const at = seen;
     const frame = await createImageBitmap(video);
     if (mine !== run) { frame.close(); return; }
@@ -49,19 +54,39 @@
     worker.onerror = (e) => { if (mine === run) onResult({ error: e.message }); };
     worker.onmessage = ({ data }) => {
       if (mine !== run) return;
+      asked = false;
       onResult(data);
       if (data.error) return;
       // While the game's map is closed, wait before the next look to leave the processor to the game.
       if (!data.view) fresh = true;
-      timer = setTimeout(look, data.view ? 0 : IDLE_MS, mine);
+      clearTimeout(timer);
+      timer = setTimeout(look, data.view && every ? 0 : performance.now() < hurry ? HURRY_MS : IDLE_MS, mine);
     };
     await video.play();
     look(mine);
   }
 
+  // A screen of the game just opened. Don't wait out the pause if it's the map.
+  function soon() {
+    if (!stream) return;
+    hurry = performance.now() + 3000;
+    fresh = true;
+    if (asked) return; // the answer sets off the next look
+    clearTimeout(timer);
+    look(run);
+  }
+
+  // Whether to look at every frame. Then even an unchanged screen needs a new answer first.
+  function closely(value) {
+    if (value === every) return;
+    every = value;
+    if (value) soon();
+  }
+
   function stop() {
     run++;
     clearTimeout(timer);
+    asked = false;
     fresh = false;
     worker?.postMessage({ forget: true });
     stream?.getTracks().forEach((t) => t.stop());
@@ -69,5 +94,5 @@
     if (video) video.srcObject = null;
   }
 
-  window.Follow = { start, stop };
+  window.Follow = { start, stop, soon, closely };
 })();

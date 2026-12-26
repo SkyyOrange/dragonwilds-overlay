@@ -4,9 +4,11 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.12.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Run `DragonwildsOverlay-0.13.0.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
-3. Load your world. The minimap appears. Press **Alt+L** for the list and **Alt+M** to show or hide everything.
+3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
+
+   **Hide** or **Alt+M** puts everything away. An **Open** button then stays at the top right of the game's map, and Alt+M opens the overlay again too. Until you do, it stays hidden the next time you open the map. After a restart of the overlay it opens with the map again. **Alt+L** opens the list anywhere in your world.
 
    The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. To always show it, turn off **Only show while I'm in the game** under Settings.
 
@@ -21,7 +23,7 @@ An internet connection is needed for the map picture. The marker locations are b
 - **Overlay map** shows a full map of Ashenfall over the game.
 - **On game map** puts the markers on the game's own map. Open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it. You can leave the list open: the mouse works on the list when it's over it, and on the game everywhere else.
 
-If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps.
+If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps. The overlay then no longer opens with the game's map.
 
 Windows leaves the overlay out of screenshots and recordings, because the overlay hides itself from screen capture so it doesn't see its own markers.
 

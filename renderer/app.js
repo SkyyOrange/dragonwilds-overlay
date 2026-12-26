@@ -120,7 +120,9 @@ let tab = 'resources';
 let expanded = null;
 let aligning = null;
 let visible = true;
-let following = false;
+let watching = false; // looking for the game's map on the screen
+let following = false; // and placing our map on it
+let tucked = false; // hidden, except for the Open button on the game's map
 const active = new Map(); // id -> { layer, color }
 
 const badgeRadius = (zoom) => Math.round(Math.max(8, Math.min(15, 6 + zoom * 2)) * settings.markerSize);
@@ -336,7 +338,10 @@ function setThrough(value) {
 }
 
 function checkMouse(x, y) {
-  if (document.body.classList.contains('locked')) return;
+  if (document.body.classList.contains('locked')) {
+    setThrough(!(gameMapOpen && document.elementFromPoint(x, y)?.closest('#reopen')));
+    return;
+  }
   const ours = (!following && !peeking) || document.querySelector('dialog[open]')
     || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #pins, #recipes');
   if (!holding) setThrough(!ours);
@@ -358,11 +363,13 @@ let playerAt = null;
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
+  const wasInMenu = playing && inMenu;
   playing = !!where;
   playerAt = where;
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   $('mod-old').hidden = !where?.old;
+  if (playing && inMenu !== wasInMenu) { if (inMenu) Follow.soon(); else menuClosed(); }
   showInMenu();
   showNative();
   mini.setPlayer(where);
@@ -469,7 +476,7 @@ let sending;
 function sendToGame() {
   clearTimeout(sending);
   sending = setTimeout(async () => {
-    const want = settings.native && settings.mode === 'game' && visible && !aligning;
+    const want = settings.native && settings.mode === 'game' && visible && !tucked && !aligning;
     const list = want ? entries.filter((e) => active.has(e.id)) : [];
     if (!list.length && sent && !sent.count) return;
     sent = null;
@@ -503,18 +510,59 @@ function canMove(value) {
 }
 
 function updateFollow() {
-  const want = settings.mode === 'game' && settings.follow && visible && !aligning;
+  const watch = settings.follow && visible && !aligning;
+  const want = watch && settings.mode === 'game';
   $('align').hidden = settings.mode === 'own' || settings.follow;
   sendToGame();
-  if (want === following) return;
+  Follow.closely(want);
+  if (want !== following) startOrStopPlacing(want);
+  if (watch === watching) return;
+  watching = watch;
+  if (!watch) { Follow.stop(); setGameMap(false); return; }
+  Follow.start(seeGameMap).catch((e) => followFailed(e.message));
+}
+
+function startOrStopPlacing(want) {
   following = want;
   document.body.classList.toggle('searching', want);
   if (!want) { document.body.classList.remove('tracking'); if (!peeking) setThrough(false); }
   canMove(!want); // the game's map decides the view
   motion = null;
-  if (!want) { Follow.stop(); hint(''); return; }
+  if (!want) { hint(''); return; }
   hint("Open the game's map. Your markers appear on it and move with it. You can use the game and this list together.");
-  Follow.start(placeOnGameMap).catch((e) => followFailed(e.message));
+}
+
+// ---- Is the game's map open? ---------------------------------------------------
+// The overlay opens and closes with it, and while hidden leaves a button on it.
+const GONE_MS = 2000; // the map can be lost for a moment while it moves
+let gameMapOpen = false;
+let gone; // timer
+let closedAt = -Infinity; // when the mod said that the game's screen closed
+
+function setGameMap(value) {
+  clearTimeout(gone);
+  gone = null;
+  if (value === gameMapOpen) return;
+  gameMapOpen = value;
+  document.body.classList.toggle('on-map', value);
+  // The Open button may go away from under the mouse.
+  if (!value && document.body.classList.contains('locked')) setThrough(true);
+  overlay.gameMap(value);
+}
+
+function menuClosed() {
+  if (!gameMapOpen) return;
+  closedAt = performance.now();
+  setGameMap(false);
+}
+
+function seeGameMap(result) {
+  if (result.error) { followFailed(result.error); return; }
+  if (!result.view) {
+    if (gameMapOpen) gone ??= setTimeout(setGameMap, GONE_MS, false);
+  // A picture from just before it closed can still arrive.
+  } else if (performance.now() - closedAt > GONE_MS) setGameMap(true);
+  if (following) placeOnGameMap(result);
 }
 
 function followFailed(message) {
@@ -522,7 +570,7 @@ function followFailed(message) {
   settings.follow = false; // not saved, so the next start tries again
   $('follow').checked = false;
   updateFollow();
-  hint('The overlay couldn\'t watch the screen for the game\'s map. Use "Line up" to place the markers yourself.', true);
+  if (settings.mode === 'game') hint('The overlay couldn\'t watch the screen for the game\'s map. Use "Line up" to place the markers yourself.', true);
 }
 
 // A frame is already a little old when its answer arrives. While the map is being dragged,
@@ -532,8 +580,7 @@ const COAST = 90; // ms to keep going without news before settling on the last k
 let motion = null; // { view, width, at, vx, vy }
 let coasting = 0;
 
-function placeOnGameMap({ view, width, at, error }) {
-  if (error) { followFailed(error); return; }
+function placeOnGameMap({ view, width, at }) {
   document.body.classList.toggle('searching', !view);
   document.body.classList.toggle('tracking', !!view);
   if (!view) { motion = null; return; }
@@ -647,7 +694,7 @@ function endAlign() {
 let keyNames; // setting -> what the shortcut does
 
 function showKeys() {
-  $('toggle-key').textContent = keyName(settings.toggleKey);
+  $('toggle-key').textContent = $('reopen-key').textContent = keyName(settings.toggleKey);
   $('lock-key').textContent = keyName(settings.lockKey);
   for (const b of $('keys').querySelectorAll('button')) b.textContent = keyName(settings[b.dataset.key]) || 'Off';
 }
@@ -913,6 +960,7 @@ async function init() {
   $('align').addEventListener('click', startAlign);
   $('lock').addEventListener('click', () => overlay.lock());
   $('hide').addEventListener('click', () => overlay.hide());
+  $('reopen').addEventListener('click', () => overlay.open());
   $('quit').addEventListener('click', () => overlay.quit());
   $('open-settings').addEventListener('click', () => openSettings());
   for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
@@ -923,10 +971,12 @@ async function init() {
   $('key-notice').lastElementChild.addEventListener('click', () => { $('key-notice').hidden = true; });
   $('open-credits').addEventListener('click', () => $('credits').showModal());
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
-  overlay.onLocked((value) => {
+  overlay.onLocked((value, tuck) => {
     if (value && aligning) endAlign();
     document.body.classList.toggle('locked', value);
-    through = false; // the main process has just decided who gets the mouse
+    document.body.classList.toggle('tucked', tuck);
+    if (tuck !== tucked) { tucked = tuck; sendToGame(); }
+    through = value; // the main process has just decided who gets the mouse
     holding = false;
     // The big map was hidden, so its size needs measuring again.
     if (!value) refit(map);

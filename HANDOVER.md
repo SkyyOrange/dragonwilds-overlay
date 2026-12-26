@@ -8,13 +8,14 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.12.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.13.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
+- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or choosing Play with overlay on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
@@ -85,6 +86,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
 - The overlay should only appear in the game, not on the desktop or at the main menu (asked 2026-12-25).
+- "Always have the overlay open fully in maps first launch", closed with the Hide button or shortcuts, with "an open button or use of shortcut keys to open it back up in top right" (asked 2026-12-26 with a photo of the top bar over the game's map).
 - Check whether the mod is installed, and install it automatically for people who don't know how (asked 2026-12-26).
 - Resources, mobs, quests and people in the list should have a small button that goes to them and pings them, "just like recipe" (asked 2026-12-26).
 - Done should go back to the recipe, starting the app shouldn't show a shortcut error, and the minimap should pop up in Settings to be moved and resized, "Only time for it to pop up" (all asked 2026-12-25).
@@ -110,6 +112,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Pinned recipes hide in menus and build mode by default, because the owner asked for that with the minimap. The setting is there in case they want them at a crafting bench.
 - "Only time for it to pop up" is taken to mean that the minimap doesn't show in the full overlay except in Settings. It still shows while playing.
 - A taken shortcut is moved to Ctrl+Alt, Alt+Shift or Ctrl+Shift with the same key, saved, and mentioned in the list and the tray message (`replaceTakenKeys` in `src/main.js`).
+- "In maps" is taken to mean the game's map screen, not normal play or the main menu. Closing the map also closes an overlay that was opened on it. **On game map** is now the view for new installs, because our own map would cover the game's one when it opens. Saved choices are kept.
 - "Automatically" is built as one question at the start, then no more steps, because it adds other people's software to the game's folder and matters in multiplayer. Updates of the overlay's own mod don't ask.
 - UE4SS is downloaded when needed instead of being shipped in the app. Its console and cheat mods are switched off in a new install. An existing UE4SS is left as it is.
 - Map moves the overlay's own map, not the game's. Whether the mod could move the game's map hasn't been looked into.
@@ -122,7 +125,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
 - The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The owner then confirmed that hiding works in build mode too. The player has no building setting (see `mod-log.txt`), so it must be recognised by the mouse cursor or by looking around being ignored.
 - **0.8.0's hiding outside the game has not been tried with the real game.** Tests replace what Windows reports, and the Windows build checks that asking Windows works.
-- The owner's photos show pinned recipes and item sources working in the real game on 0.9.0. The owner used 0.10.0's Map button there. The owner said 0.11.0 "works great". **0.12.0's mod installer has not been tried with the real game.** Tests use a made-up game folder, with the real UE4SS download.
+- The owner's photos show pinned recipes and item sources working in the real game on 0.9.0. The owner used 0.10.0's Map button there. The owner said 0.11.0 "works great". **0.12.0's mod installer has not been tried with the real game.** Tests use a made-up game folder, with the real UE4SS download. **0.13.0's opening with the map has not been tried with the real game either.** Tests use a stand-in for the map (`test/app/game.html`).
 - In 0.9.0 the minimap showed one piece of map in its corner and no player in the middle. It had been measured while hidden (at the main menu, since 0.8.0 starts there), and Leaflet kept a size of zero. 0.10.0 measures again whenever a map appears or changes size (`refit`), and a test covers it. Leaflet's own `trackResize` is off for that reason.
 - Sources are only as complete as the wiki. A few pages have odd text, such as Small Animal Fang, which the wiki redirects to Small Bones.
 - 0.7.2 fixes a white arrow in the middle of the screen: the big map's player arrow was showing in **On game map**.

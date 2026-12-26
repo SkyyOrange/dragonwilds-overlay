@@ -16,7 +16,7 @@ let page;
 async function launch() {
   // There is no game here, so don't wait for it. One test below turns this on.
   const saved = path.join(profile, 'settings.json');
-  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false}');
+  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false,"mode":"own"}');
   const exe = process.env.APP_EXE;
   app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
@@ -375,7 +375,7 @@ test('the game mod is updated at the start, and can be removed and installed', a
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
   // A second copy with its own profile, while the first holds the shortcuts.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
-  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false}');
+  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false,"mode":"own"}');
   const exe = process.env.APP_EXE;
   const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   try {
@@ -599,7 +599,7 @@ test('only appears while the player is in the game', async () => {
   await page.waitForSelector('body:not(.locked)');
 });
 
-test('markers follow the game map as it moves, zooms and closes', async () => {
+async function openFakeGame() {
   await app.evaluate(async ({ BrowserWindow, screen }, file) => {
     const w = new BrowserWindow({ ...screen.getPrimaryDisplay().bounds, frame: false, focusable: false });
     globalThis.fake = w;
@@ -607,6 +607,10 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
     await w.webContents.executeJavaScript('loaded');
     BrowserWindow.getAllWindows().find((x) => x !== w).moveTop();
   }, path.join(__dirname, 'game.html'));
+}
+
+test('markers follow the game map as it moves, zooms and closes', async () => {
+  await openFakeGame();
   const place = (...v) => app.evaluate((_e, args) => globalThis.fake.webContents.executeJavaScript(`place(${args})`), v);
   // How far a known spot's marker is from where the fake game shows it, in pixels.
   const spot = [4300, 4300];
@@ -655,7 +659,8 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   assert.strictEqual(await ignoring(...free), true);
   // Only Windows can keep our own list out of the picture of the screen, so elsewhere hide it.
   const windows = process.platform === 'win32';
-  if (!windows) await page.evaluate(() => overlay.lock());
+  // Choosing to play while the map is open keeps the list from opening with it.
+  if (!windows) await page.evaluate(async () => { await overlay.gameMap(true); await overlay.lock(); await overlay.gameMap(false); });
   let v = [0.6, -2000, -2200];
   await place(...v);
   const times = [await settle(v, 15000)];
@@ -721,7 +726,104 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   await page.waitForSelector('body.searching', { state: 'attached', timeout: 5000 });
   console.log(`settled after ms: ${times}`);
   await app.evaluate(() => globalThis.fake.destroy());
-  if (!windows) await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.on-map)');
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
+test('opens and closes with the game\'s map, and once hidden leaves a button there', async () => {
+  await page.evaluate(() => overlay.setSettings({ mode: 'game', follow: true }));
+  await page.waitForTimeout(500);
+  await app.close();
+  await launch();
+  await openFakeGame();
+  const js = (code) => app.evaluate((_e, c) => globalThis.fake.webContents.executeJavaScript(c), code);
+  const openMap = () => js('place(0.6, -700, -1500)');
+  const seenNow = async () => ({ panel: await page.isVisible('#panel'), button: await page.isVisible('#reopen') });
+  const focused = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake).isFocused());
+  await js('close_()');
+  await page.waitForSelector('body:not(.on-map)');
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  assert.deepStrictEqual(await seenNow(), { panel: false, button: false });
+  // The first map after the start brings the whole overlay, without taking the keyboard from the game.
+  await openMap();
+  await page.waitForSelector('body.on-map:not(.locked)', { timeout: 20000 });
+  assert.deepStrictEqual(await seenNow(), { panel: true, button: false });
+  assert.strictEqual(await focused(), false);
+  await shot('map-open');
+  await js('close_()');
+  await page.waitForSelector('body.locked:not(.on-map):not(.tucked)');
+  // Hidden on the map: only the button is left, there and the next time.
+  await openMap();
+  await page.waitForSelector('body.on-map:not(.locked)', { timeout: 20000 });
+  await page.click('#hide');
+  await page.waitForSelector('body.tucked');
+  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
+  assert.ok(!(await page.isVisible('#map')));
+  await page.waitForTimeout(1000);
+  await shot('map-hidden');
+  await js('close_()');
+  await page.waitForSelector('body.tucked:not(.on-map)');
+  assert.deepStrictEqual(await seenNow(), { panel: false, button: false });
+  await openMap();
+  await page.waitForSelector('body.on-map', { timeout: 20000 });
+  await page.waitForTimeout(500);
+  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
+  // The mouse is the game's, except on the button.
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake);
+    const set = w.setIgnoreMouseEvents.bind(w);
+    w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring = v; set(v, o); };
+  });
+  const box = await page.locator('#reopen').boundingBox();
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.waitForFunction(() => through === false);
+  assert.strictEqual(await app.evaluate(() => globalThis.ignoring), false);
+  await page.mouse.move(box.x - 200, box.y + 300);
+  await page.waitForFunction(() => through === true);
+  assert.strictEqual(await app.evaluate(() => globalThis.ignoring), true);
+  await page.click('#reopen');
+  await page.waitForSelector('body:not(.locked)');
+  assert.deepStrictEqual(await seenNow(), { panel: true, button: false });
+  // The shortcut does the same as the two buttons.
+  await app.evaluate(({ globalShortcut }) => {
+    const real = globalShortcut.register.bind(globalShortcut);
+    globalThis.pressed = {};
+    globalShortcut.register = (key, fn) => { globalThis.pressed[key] = fn; return real(key, fn); };
+  });
+  const key = await page.evaluate(async () => { await overlay.setKey('miniKey', settings.miniKey); return settings.toggleKey; });
+  const press = () => app.evaluate((_e, k) => globalThis.pressed[k](), key);
+  await press();
+  await page.waitForSelector('body.tucked');
+  await press();
+  await page.waitForSelector('body:not(.locked)');
+  // Changing to the other view and back finds a map that hasn't moved. Elsewhere our own map would be in the picture.
+  if (process.platform === 'win32') {
+    await page.click('#mode-own');
+    await page.waitForSelector('body:not(.game).on-map');
+    await page.click('#mode-game');
+    await page.waitForSelector('body.tracking', { timeout: 5000 });
+  }
+  // Playing with the overlay keeps the markers and offers the button as well.
+  await page.click('#lock');
+  await page.waitForSelector('body.locked:not(.tucked)');
+  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
+  assert.ok(await page.isVisible('#map'));
+  await press();
+  await page.waitForSelector('body:not(.locked)');
+  // With the mod, the end of the game's menu closes it at once, before the picture is gone.
+  const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
+  let n = 9000;
+  let screen = 'menu';
+  const alive = setInterval(() => fs.writeFileSync(file, `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
+  await page.waitForFunction(() => playing && inMenu);
+  screen = 'play';
+  await page.waitForSelector('body.locked:not(.on-map)', { timeout: 1500 });
+  await js('close_()');
+  clearInterval(alive);
+  await app.evaluate(() => globalThis.fake.destroy());
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.waitForSelector('body:not(.locked)');
 });
 
