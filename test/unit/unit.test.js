@@ -117,6 +117,18 @@ test('the game mod is found, installed, updated and removed, and nothing else is
   fs.rmSync(path.join(game, 'ue4ss'), { recursive: true });
   await assert.rejects(m.install(game, async () => zip, sha), /Another mod loader/);
   assert.strictEqual(read('dwmapi.dll'), 'loader');
+
+  // UE4SS's own, left behind when the rest was deleted, is replaced. Unless it points to another folder.
+  const left = Buffer.concat([Buffer.from('MZ'), Buffer.from('UE4SS Injection Proxy', 'utf16le')]);
+  fs.writeFileSync(path.join(game, 'dwmapi.dll'), left);
+  assert.strictEqual(m.check(game), 'missing');
+  fs.writeFileSync(path.join(game, 'override.txt'), 'D:\\ue4ss');
+  await assert.rejects(m.install(game, async () => zip, sha), /Another mod loader/);
+  assert.ok(fs.readFileSync(path.join(game, 'dwmapi.dll')).equals(left));
+  fs.rmSync(path.join(game, 'override.txt'));
+  assert.strictEqual(await m.install(game, async () => zip, sha), true);
+  assert.strictEqual(m.check(game), 'ready');
+  assert.strictEqual(read('dwmapi.dll'), 'loader');
 });
 
 test('zip files with unsafe names are refused', () => {

@@ -1,7 +1,7 @@
 {
   "name": "dragonwilds-overlay",
   "productName": "Dragonwilds Overlay",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "Map overlay for RuneScape: Dragonwilds showing resources, mobs and quests",
   "author": "SkyyOrange",
   "private": true,
@@ -40,8 +40,7 @@
     "win": {
       "target": [
         "portable"
-      ],
-      "signAndEditExecutable": false
+      ]
     },
     "portable": {
       "artifactName": "DragonwildsOverlay-${version}.exe"

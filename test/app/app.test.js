@@ -2,6 +2,7 @@
 // Set APP_EXE to test a packaged build, and SHOTS to a folder to save screenshots.
 const test = require('node:test');
 const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -38,6 +39,11 @@ test('opens as an always-on-top window with nothing chosen', async () => {
   for (let i = 0; i < 50 && !(await winState()).visible; i++) await page.waitForTimeout(100);
   assert.deepStrictEqual(await winState(), { visible: true, top: true });
   assert.match(await page.textContent('#shown'), /Choose what to show/);
+  // Windows puts this name above our notifications.
+  if (process.platform === 'win32' && process.env.APP_EXE) {
+    const name = execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Item -LiteralPath $env:APP_EXE).VersionInfo.FileDescription'], { encoding: 'utf8' });
+    assert.strictEqual(name.trim(), 'Dragonwilds Overlay');
+  }
 });
 
 test('search finds a resource, a mob and a quest by a person in it', async () => {

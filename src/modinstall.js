@@ -84,15 +84,27 @@ function put(file, data) {
   fs.renameSync(`${file}.new`, file);
 }
 
+// Something else is using the file that loads mods, and replacing it would break that. UE4SS's own copy is
+// different: without the rest of UE4SS it does nothing, so it was left behind when someone deleted that.
+// With an override.txt next to it, the rest is in another folder.
+function checkSwitch(game) {
+  let file;
+  try { file = fs.readFileSync(path.join(game, 'dwmapi.dll')); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (!file.includes(Buffer.from('UE4SS Injection Proxy', 'utf16le')) || isFile(path.join(game, 'override.txt'))) {
+    throw new Error('Another mod loader (dwmapi.dll) is already in the game\'s folder, so nothing was changed.');
+  }
+}
+
 function addLoader(game, zip, sha256 = LOADER.sha256) {
   if (crypto.createHash('sha256').update(zip).digest('hex') !== sha256) throw new Error('The downloaded mod loader isn\'t the expected file, so it wasn\'t used.');
-  // Something else is using the file that loads mods. Replacing it would break that.
-  if (isFile(path.join(game, 'dwmapi.dll'))) throw new Error('Another mod loader (dwmapi.dll) is already in the game\'s folder, so nothing was changed.');
   // The file that switches the loader on goes last, so a failure halfway leaves the game as it was.
   const files = unzip(zip).sort((a, b) => (a.name === 'dwmapi.dll') - (b.name === 'dwmapi.dll'));
   for (const { name, data } of files) {
     const to = path.join(game, name);
-    if (isFile(to) && name !== 'ue4ss/UE4SS.dll') continue; // keep anything already set up
+    if (isFile(to)) {
+      // Keep anything already set up, but not old parts of the loader itself.
+      if (!['ue4ss/UE4SS.dll', 'dwmapi.dll'].includes(name) || fs.readFileSync(to).equals(data)) continue;
+    }
     put(to, name === 'ue4ss/Mods/mods.txt' ? data.toString().replace(UNWANTED, '$1 : 0') : data);
   }
 }
@@ -101,7 +113,7 @@ function addLoader(game, zip, sha256 = LOADER.sha256) {
 async function install(game, download, sha256) {
   let added = false;
   if (!modsFolder(game)) {
-    if (isFile(path.join(game, 'dwmapi.dll'))) throw new Error('Another mod loader (dwmapi.dll) is already in the game\'s folder, so nothing was changed.');
+    checkSwitch(game);
     addLoader(game, await download(LOADER.url), sha256);
     added = true;
   }

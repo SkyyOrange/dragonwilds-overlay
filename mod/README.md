@@ -14,7 +14,7 @@ It needs UE4SS, a free tool made by other people that loads mods into Unreal Eng
 
 The overlay does it for you. When it starts and finds the game without the mod, it asks whether to install it. Choose **Install**, then start the game, or restart it if it was open. You can also install or remove the mod under **Settings**, **Game mod**.
 
-It downloads UE4SS 4.0.0 from its own release page, checks that it's exactly the expected file, and puts it and the mod in the game's folder. The console and cheat mods that come with UE4SS are switched off. It never replaces another mod loader, or an existing UE4SS and its settings.
+It downloads UE4SS 4.0.0 from its own release page, checks that it's exactly the expected file, and puts it and the mod in the game's folder. The console and cheat mods that come with UE4SS are switched off. It never replaces another mod loader, or an existing UE4SS and its settings. If only UE4SS's `dwmapi.dll` is left from an earlier install, it replaces that.
 
 Later versions of the overlay update the mod by themselves.
 

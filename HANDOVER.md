@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.13.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.13.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -70,6 +70,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The wiki's drop and shop tables can be asked for in bulk with `action=bucket` (tables `dropsline` and `storeline`). On 2026-12-25 they held 2,600 and 281 rows. 131 of the shop rows are things merchants buy from the player and are left out.
 - Opening a wiki page used to hide the overlay completely, and locking left the recipe window on screen where nothing could click it (reported by the owner on 0.10.1). Since 0.11.0 the overlay steps aside by itself when the browser comes to the front and returns to the same window with the game (`wiki:open` and `comeBack` in `src/main.js`), and locking closes the recipe window.
 - Clicking Open and Hide quickly on 0.13.0 left the overlay ignoring the mouse until Alt+L was pressed twice (reported by the owner). A mouse message from the window, sent before it had heard about the last switch, arrived after it and was obeyed. Since 0.13.1 each switch has a number (`switches` in `src/main.js` and `src/preload.js`) and late messages are dropped. Open also takes a click straight away when the mouse is still where Hide was. On screens about 1024 pixels wide the top bar has two lines, so the two buttons are not in the same place there. GitHub's Windows computers have that size.
+- Trying the installer on 0.13.x, the owner got "Another mod loader (dwmapi.dll) is already in the game's folder". Since 0.13.2 a `dwmapi.dll` that names itself "UE4SS Injection Proxy", with no `UE4SS.dll` and no `override.txt`, counts as a leftover and is replaced (`checkSwitch` in `src/modinstall.js`). Any other `dwmapi.dll` still stops the install.
+- That notification was headed "Electron", because the build left the .exe's details unedited (`signAndEditExecutable: false`). 0.13.2 takes that setting out, and the Windows test checks the name.
 - UE4SS 4.0.0's zip has `dwmapi.dll` and `ue4ss\` at its top, with an MIT licence inside. The owner's game is in Steam's `steamapps\common\RSDragonwilds\RSDragonwilds\Binaries\Win64`, and Steam's number for the game is 1374490.
 - Alt+R was already taken on the owner's PC. Web pages say both AMD's Radeon software and NVIDIA's overlay use it. Which one the owner has isn't known.
 - UE4SS 4.0.0's release notes list Unreal 5.6 support, which this game needs. Mods go in `RSDragonwilds\Binaries\Win64\ue4ss\Mods`.
@@ -113,6 +115,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Pinned recipes hide in menus and build mode by default, because the owner asked for that with the minimap. The setting is there in case they want them at a crafting bench.
 - "Only time for it to pop up" is taken to mean that the minimap doesn't show in the full overlay except in Settings. It still shows while playing.
 - A taken shortcut is moved to Ctrl+Alt, Alt+Shift or Ctrl+Shift with the same key, saved, and mentioned in the list and the tray message (`replaceTakenKeys` in `src/main.js`).
+- The owner's leftover `dwmapi.dll` is assumed to be UE4SS's own, from deleting only the `ue4ss` folder. The file itself hasn't been seen.
 - "In maps" is taken to mean the game's map screen, not normal play or the main menu. Closing the map also closes an overlay that was opened on it. **On game map** is now the view for new installs, because our own map would cover the game's one when it opens. Saved choices are kept.
 - "Automatically" is built as one question at the start, then no more steps, because it adds other people's software to the game's folder and matters in multiplayer. Updates of the overlay's own mod don't ask.
 - UE4SS is downloaded when needed instead of being shipped in the app. Its console and cheat mods are switched off in a new install. An existing UE4SS is left as it is.
