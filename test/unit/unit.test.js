@@ -131,7 +131,7 @@ test('the game mod is found, installed, updated and removed, and nothing else is
   assert.strictEqual(read('dwmapi.dll'), 'loader');
 });
 
-test('new versions are recognised, and only an older copy of the app is deleted', async () => {
+test('new versions are recognised, and only what an update left is deleted', async () => {
   const u = require('../../src/update');
   assert.deepStrictEqual([['0.14.0', '0.13.9'], ['1.0.0', '0.99.99'], ['0.14.0', '0.14.0'], ['0.9.0', '0.14.0']].map(([a, b]) => u.isNewer(a, b)), [true, true, false, false]);
   const asset = {
@@ -145,12 +145,25 @@ test('new versions are recognised, and only an older copy of the app is deleted'
   assert.strictEqual(await u.newest(async () => new Response('', { status: 404 })), null);
   await assert.rejects(u.newest(async () => new Response('', { status: 403 })), /403/);
 
-  const at = (name) => path.join(os.tmpdir(), name);
-  const self = at('DragonwildsOverlay-0.15.0.exe');
-  const old = (file) => u.replaced(['x', `--replaces=${file}`], self, '0.15.0');
-  assert.strictEqual(old(at('DragonwildsOverlay-0.14.0.exe')), at('DragonwildsOverlay-0.14.0.exe'));
-  for (const file of [self, at('DragonwildsOverlay-0.16.0.exe'), at('other.exe'), path.join(os.tmpdir(), 'sub', 'DragonwildsOverlay-0.14.0.exe')]) assert.strictEqual(old(file), null);
-  assert.strictEqual(u.replaced(['x'], self, '0.15.0'), null);
+  // The single .exe of 0.14.1 and older, which started the installer from the same folder.
+  const left = (installer, command) => u.leftovers(`${installer}\r\n${command}\r\n`, '0.15.0');
+  const folder = 'C:\\My games\\';
+  const installer = `${folder}DragonwildsOverlay-0.15.0.exe`;
+  const old = `${folder}DragonwildsOverlay-0.14.1.exe`;
+  assert.deepStrictEqual(left(installer, `"${installer}" "--replaces=${old}"`), [old, installer]);
+  assert.deepStrictEqual(left('D:\\a\\DragonwildsOverlay-0.15.0.exe', 'x --replaces=D:\\a\\DragonwildsOverlay-0.14.0.exe'), ['D:\\a\\DragonwildsOverlay-0.14.0.exe', 'D:\\a\\DragonwildsOverlay-0.15.0.exe']);
+  assert.deepStrictEqual(left('D:\\DragonwildsOverlay-0.15.0.exe', `x "--replaces=${old}"`), [old], 'an installer kept somewhere else stays');
+  assert.deepStrictEqual(left(installer, `"${installer}"`), [], 'started by hand');
+  const downloaded = 'C:\\Temp\\DragonwildsOverlay-update\\DragonwildsOverlay-0.15.0.exe';
+  assert.deepStrictEqual(left(downloaded, `${downloaded} --updated`), [downloaded]);
+  for (const name of ['other.exe', 'DragonwildsOverlay-0.15.0.exe', 'DragonwildsOverlay-0.16.0.exe']) assert.deepStrictEqual(left(installer, `x "--replaces=${folder}${name}"`), []);
+
+  const place = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const file = (name, text = '') => { fs.writeFileSync(path.join(place, name), text, 'utf16le'); return path.join(place, name); };
+  const kept = file('mine.exe');
+  const gone = [file('DragonwildsOverlay-0.15.0.exe'), file('DragonwildsOverlay-0.15.1.exe.part'), file('started-as.txt', 'x\r\nx\r\n')];
+  u.cleanUp(place, place, '0.15.0');
+  assert.deepStrictEqual([kept, ...gone].map((f) => fs.existsSync(f)), [true, false, false, false]);
 });
 
 test('zip files with unsafe names are refused', () => {

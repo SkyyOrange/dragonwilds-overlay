@@ -972,6 +972,7 @@ async function init() {
   $('reopen').addEventListener('click', () => overlay.open());
   $('quit').addEventListener('click', () => overlay.quit());
   $('open-settings').addEventListener('click', () => openSettings());
+  overlay.onOpenSettings(() => { if (aligning) endAlign(); openSettings(); });
   for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
   showMod(latestMod ?? data.mod);
   showUpdate(latestUpdate ?? data.update);
