@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('overlay', {
   getMapIndex: () => ipcRenderer.invoke('data:map-index'),
   screenSource: () => ipcRenderer.invoke('screen:source'),
   onVisible: (fn) => ipcRenderer.on('visible', (_e, value) => fn(value)),
+  onMoved: (fn) => ipcRenderer.on('moved', () => fn()),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (change) => ipcRenderer.invoke('settings:set', change),
   typing: (value) => ipcRenderer.invoke('keys:typing', value),

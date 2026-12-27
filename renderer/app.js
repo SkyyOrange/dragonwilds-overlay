@@ -1027,6 +1027,14 @@ async function init() {
     clearTimeout(hiding);
     hiding = setTimeout(() => { visible = value; if (!value) { endPing(); closeSettings(); } updateFollow(); }, value ? 0 : 600);
   });
+  // On another screen now, so watch that one.
+  overlay.onMoved(() => {
+    if (!watching) return;
+    watching = false;
+    Follow.stop();
+    setGameMap(false);
+    updateFollow();
+  });
   $('align').addEventListener('click', startAlign);
   $('hide').addEventListener('click', closeOverlay);
   setUpPanel();

@@ -16,10 +16,16 @@ function load() {
     exists: user32.func('bool __stdcall IsWindow(intptr_t window)'),
     minimised: user32.func('bool __stdcall IsIconic(intptr_t window)'),
     screen: user32.func('intptr_t __stdcall MonitorFromWindow(intptr_t window, uint32_t flags)'),
+    area: user32.func('bool __stdcall GetWindowRect(intptr_t window, _Out_ int32_t *rect)'),
     open: kernel32.func('intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'),
     close: kernel32.func('bool __stdcall CloseHandle(intptr_t handle)'),
     path: kernel32.func('bool __stdcall QueryFullProcessImageNameW(intptr_t process, uint32_t flags, _Out_ uint16_t *name, _Inout_ uint32_t *size)'),
   };
+}
+
+function areaOf(window) {
+  const r = new Int32Array(4); // left, top, right, bottom
+  return windows.area(window, r) ? { x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1] } : null;
 }
 
 function programOf(pid) {
@@ -32,7 +38,7 @@ function programOf(pid) {
   return ok ? Buffer.from(name.buffer, 0, size[0] * 2).toString('utf16le') : '';
 }
 
-// What is in front: { program, folder: the game's, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen }. Null where this can't be told.
+// What is in front: { program, folder: the game's, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen, area: where the game's window is, in real pixels }. Null where this can't be told.
 function look() {
   if (process.platform !== 'win32') return null;
   windows ??= load();
@@ -52,6 +58,7 @@ function look() {
     known: game !== null,
     front: GAME.test(program) ? 'game' : pid[0] === process.pid ? 'self' : 'other',
     open,
+    area: open ? areaOf(game) : null,
     sameScreen: !open || !Number(front) || windows.screen(front, 2) === windows.screen(game, 2),
   };
 }

@@ -5,7 +5,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 ## Use it
 
 1. Download `DragonwildsOverlay-0.16.0.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
-2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
+2. With more than one monitor, the overlay stays on the one the game is on. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
 
    Drag the title of the list to move it. **Minimize** leaves only that title, and **Expand** brings the rest back. Both are remembered.

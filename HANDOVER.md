@@ -18,6 +18,7 @@ Version 0.16.0 is a working Electron app for Windows. It is a transparent, alway
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
 - **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or pressing Alt+L on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- **Stays on the game's screen** (0.16.0, `gameDisplay` and `moveToGame` in `src/main.js`): Windows says where the game's window is. It used to open on the mouse's screen, so going to a browser on another monitor could take the minimap there for good (reported by the owner). The mouse's screen now only counts when the game isn't open.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
@@ -155,6 +156,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
+- **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.
 - **0.16.0's dungeon note has not been tried in a real dungeon.** Tests use made-up positions outside the map. A dungeon whose coordinates fall inside the surface map's square would still show sea without a note.
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".

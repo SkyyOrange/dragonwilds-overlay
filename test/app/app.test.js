@@ -709,7 +709,7 @@ test('only appears while the player is in the game', async () => {
     return seen;
   });
   if (process.platform === 'win32') assert.match(real.program, /\.exe$/i);
-  const see = (front, open = true) => app.evaluate((_e, s) => { globalThis.seen = s; }, { known: true, program: '', front, open, sameScreen: true });
+  const see = (front, open = true) => app.evaluate((_e, s) => { globalThis.seen = s; }, { known: true, program: '', front, open, sameScreen: true, area: null });
   const until = async (want) => {
     for (let i = 0; i < 60 && (await winState()).visible !== want; i++) await page.waitForTimeout(100);
     assert.strictEqual((await winState()).visible, want);
@@ -732,6 +732,36 @@ test('only appears while the player is in the game', async () => {
   await until(true);
   assert.strictEqual(await keys(), true);
   assert.ok(await page.evaluate(() => document.body.classList.contains('locked')));
+  // Two screens side by side, with the mouse on the right one. The overlay belongs on the game's.
+  const size = await app.evaluate(({ screen }) => {
+    const { bounds } = screen.getPrimaryDisplay();
+    const right = { id: 'right', bounds: { ...bounds, x: bounds.width } };
+    const left = { id: 'left', bounds };
+    globalThis.screens = { getDisplayMatching: screen.getDisplayMatching, getDisplayNearestPoint: screen.getDisplayNearestPoint, screenToDipRect: screen.screenToDipRect };
+    screen.getDisplayMatching = (r) => (r.x + r.width / 2 < bounds.width ? left : right);
+    screen.getDisplayNearestPoint = () => right;
+    screen.screenToDipRect = (_w, r) => r;
+    return bounds;
+  });
+  const gameAt = (x) => app.evaluate((_e, area) => { globalThis.seen = { ...globalThis.seen, front: 'game', area }; }, { ...size, x });
+  const on = async (x) => {
+    const at = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds().x);
+    for (let i = 0; i < 40 && Math.abs((await at()) - x) > 10; i++) await page.waitForTimeout(100);
+    assert.ok(Math.abs((await at()) - x) <= 10, `${await at()} instead of ${x}`);
+  };
+  await gameAt(0);
+  await see('other');
+  await until(false);
+  await gameAt(0);
+  await until(true);
+  await page.waitForTimeout(400);
+  await on(0);
+  await gameAt(size.width); // the game's window is moved
+  await on(size.width);
+  await gameAt(0);
+  await on(0);
+  await app.evaluate(({ screen }) => Object.assign(screen, globalThis.screens));
+  await see('game');
   where = '0.0 0.0'; // the main menu
   await until(false);
   where = '60000.0 90000.0';
