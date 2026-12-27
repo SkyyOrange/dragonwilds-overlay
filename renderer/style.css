@@ -55,8 +55,8 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 /* Outside the normal playing screen. With our own big map open it stays, so it can still be arranged. */
 .in-menu.locked #mini, .in-menu.peek #mini, .in-menu.game #mini { display: none; }
 /* The game's own map is open, so the small one would only cover it. */
-.game.tracking #mini { visibility: hidden; }
-.game.tracking #mini .leaflet-overlay-pane { visibility: hidden; }
+.game.on-map.tracking #mini { visibility: hidden; }
+.game.on-map.tracking #mini .leaflet-overlay-pane { visibility: hidden; }
 button[aria-pressed=true] { border-color: var(--gold); }
 button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent; }
 
@@ -67,10 +67,10 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 .player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 
 #panel {
-  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 344px; height: min(800px, 82vh);
+  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 352px; height: min(800px, 82vh);
   display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
-#panel-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
+#panel-bar { display: flex; white-space: nowrap; align-items: center; gap: 4px; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
 #panel-bar span { flex: 1; font-weight: 600; }
 /* Minimized: only the title and its buttons, over the game. */
 :is(.locked, .peek) #panel { height: auto; z-index: 1105; } /* above the recipe window, which could cover it */

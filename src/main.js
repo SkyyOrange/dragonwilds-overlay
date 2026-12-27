@@ -17,6 +17,8 @@ let settings;
 let settingsPath;
 let locked = false; // minimized: only the panel's title, the minimap and pinned recipes show, and the game has the mouse and keys
 let switches = 0; // how often locked was set, to recognise mouse messages sent before the last time
+let taking = true; // the mouse goes to the overlay, not through it
+let pointer; // whether a pointer was last seen while it went through, or undefined to tell the window again
 let mapOpen = false; // the game's map is on screen
 let onMap = false; // expanded over the game's map, so it's minimized when the map closes
 let mapWanted = false; // expand with the game's map, because it was last left like that there
@@ -104,6 +106,7 @@ function createWindow() {
       });
     } else setLocked(true);
     watchGame();
+    watchMouse();
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -314,6 +317,36 @@ function watchGame() {
   }, 250);
 }
 
+// Looks at the mouse while it goes through to the game, for two reasons.
+// Where it is: Electron passes moves on through a hook that Windows drops for good, without a word, if we're ever slow to
+// answer. The panel then never noticed the mouse again until the overlay was switched over.
+// Whether the game shows a pointer: minimized, the panel's title only takes the mouse while it does. Over the title the
+// pointer is ours, and Windows keeps showing ours until the mouse moves, so a pointer only counts once it has.
+function watchMouse() {
+  let start = null;
+  let moved = false;
+  let last = null;
+  setInterval(() => {
+    if (quitting || away || taking) { start = null; moved = false; return; }
+    let found = null;
+    try { found = presence.pointer(); } catch { /* then the mod's word and passed on moves count */ }
+    const settled = moved;
+    start ??= found?.where;
+    moved ||= found?.where !== start;
+    const shown = found && found.shown;
+    if (shown !== pointer && (!shown || settled)) {
+      pointer = shown;
+      win.webContents.send('pointer', shown);
+    }
+    if (found && last && found.where !== last) {
+      const { x, y } = screen.getCursorScreenPoint();
+      const at = win.getBounds();
+      win.webContents.send('mouse', x - at.x, y - at.y);
+    }
+    if (found) last = found.where;
+  }, 50);
+}
+
 function leave() {
   away = peek ? 'peek' : locked ? 'locked' : 'open';
   if (peek) { peek = false; win.webContents.send('peek', false); }
@@ -432,10 +465,12 @@ function setLocked(value, { focus = true } = {}) {
   if (peek) { peek = false; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
+  taking = !value;
+  pointer = undefined;
   if (value) {
-    // Hiding hands focus back to the game. Showing inactive then leaves it there.
+    // Hand focus back to the game. Hiding does that too, but may pick another program, and loses clicks meanwhile.
     if (!win.isVisible()) moveToGame();
-    else if (!before) win.hide();
+    else if (!before && !presence.returnToGame()) win.hide();
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -553,6 +588,16 @@ ipcMain.handle('mouse:through', (_e, value, after) => {
   // leave the two sides disagreeing, and the overlay deaf to the mouse.
   if (after !== switches) return;
   win.setIgnoreMouseEvents(value === true, { forward: true });
+  taking = value !== true;
+  pointer = undefined;
+});
+// Kept next to the mod's files, and started over when it gets long. It only says what was on screen and when.
+ipcMain.on('note', (_e, text) => {
+  const file = path.join(path.dirname(position.FILE), 'overlay-log.txt');
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${String(text).slice(0, 200)}\n`);
+  } catch { /* not worth stopping for */ }
 });
 ipcMain.handle('peek:end', () => endPeek());
 ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });

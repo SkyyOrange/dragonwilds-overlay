@@ -4,17 +4,17 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Download `DragonwildsOverlay-0.17.0.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
+1. Download `DragonwildsOverlay-0.17.2.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
 2. With more than one monitor, the overlay stays on the one the game is on. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears, and at the top left a small bar called **Find on map**. That is the whole panel, minimized. It is always there while you play.
 
    - **Expand**, or **Alt+L**, opens the list. **Minimize**, Alt+L or Esc makes it small again. It can't be closed.
-   - **Recipes** opens the recipe window and **Minimap** turns the minimap on or off, also while it's minimized.
+   - **Recipes** opens the recipe window and **Minimap on** or **Minimap off** switches the minimap, also while it's minimized. In menus the minimap is hidden even when it's on.
    - Drag its title to move it. It remembers the place.
 
    It starts minimized each time you start the game. If you leave it expanded on the game's map, it's minimized when you close the map, so it isn't in the way, and expanded again the next time you open the map.
 
-   Minimized, only the bar takes clicks. Everything else goes to the game. With the [mod](mod/README.md), the bar lets clicks through too while you're walking or fighting, so use it on the map, in a menu, or with the shortcuts.
+   Minimized, only the bar takes clicks. Everything else goes to the game. The bar works whenever the game shows a mouse pointer, such as in the inventory, while building or on the map. While you're walking or fighting, it lets clicks through too.
 
    The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. Right-click that icon for **Settings** and **Quit**. To always show it, turn off **Only show while I'm in the game** under Settings.
 

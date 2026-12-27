@@ -187,12 +187,14 @@ test('the panel is always there, and can only be moved and minimized', async () 
   await page.waitForSelector('body.locked:not(.peek)');
   assert.ok(!(await page.isVisible('#recipes')));
   // It takes the mouse on its title only, and not while the game uses the mouse to look around.
-  const deaf = async (x, y) => page.evaluate(([a, b]) => { checkMouse(a, b); return through; }, [x, y]);
+  // The test's mouse isn't the computer's, so say here what Windows would. mouse.test.js uses the real one.
+  const deaf = async (x, y, shows = null) => page.evaluate(([a, b, c]) => { pointer = c; checkMouse(a, b); return through; }, [x, y, shows]);
   const b = await box();
   const on = [b.x + 20, b.y + 10];
   assert.deepStrictEqual([await deaf(...on), await deaf(b.x + 20, b.y + 400)], [false, true]);
   await page.evaluate(() => { playing = true; inMenu = false; });
   assert.strictEqual(await deaf(...on), true);
+  assert.deepStrictEqual([await deaf(...on, true), await deaf(...on, false)], [false, true]);
   await page.evaluate(() => { inMenu = true; });
   assert.strictEqual(await deaf(...on), false);
   await page.evaluate(() => { playing = false; inMenu = false; });
@@ -1077,6 +1079,8 @@ test('stays minimized or expanded on the game\'s map as the player left it, and 
   await page.waitForFunction(() => playing && inMenu);
   screen = 'play';
   await page.waitForSelector('body.locked:not(.on-map)', { timeout: 1500 });
+  // Even if the map was still being tracked, the minimap is back.
+  assert.strictEqual(await page.evaluate(() => { document.body.classList.add('tracking'); return getComputedStyle($('mini')).visibility; }), 'visible');
   await js('close_()');
   clearInterval(alive);
   await app.evaluate(() => globalThis.fake.destroy());

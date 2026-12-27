@@ -32,7 +32,12 @@
     fresh = false;
     asked = true;
     const at = seen;
-    const frame = await createImageBitmap(video);
+    let frame;
+    try { frame = await createImageBitmap(video); } catch {
+      // No picture this time. Without another try, the map would count as open or closed for good.
+      if (mine === run) { asked = false; timer = setTimeout(look, IDLE_MS, mine); }
+      return;
+    }
     if (mine !== run) { frame.close(); return; }
     worker.postMessage({ frame, at }, [frame]);
   }
@@ -48,6 +53,10 @@
     const s = await openScreen();
     if (mine !== run) { s.getTracks().forEach((t) => t.stop()); return; }
     stream = s;
+    // Windows can end it, for example when the screen's settings change.
+    s.getVideoTracks()[0].onended = () => {
+      if (mine === run) setTimeout(() => { if (mine === run) start(callback).catch((e) => callback({ error: e.message })); }, IDLE_MS);
+    };
     video = Object.assign(document.createElement('video'), { srcObject: s, muted: true });
     const mark = () => { fresh = true; seen = performance.now(); if (mine === run) video.requestVideoFrameCallback(mark); };
     video.requestVideoFrameCallback(mark);
