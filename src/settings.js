@@ -2,7 +2,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DEFAULTS = {
-  toggleKey: 'Alt+M',
   lockKey: 'Alt+L',
   // An empty shortcut is switched off.
   miniKey: 'Alt+N',
@@ -20,8 +19,7 @@ const DEFAULTS = {
   mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true },
   // Recipes kept on screen. x and y are filled in the first time there is one.
   pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
-  // The list. x and y stay empty until it's moved. min: only its title shows.
-  panel: { x: null, y: null, min: false },
+  panel: { x: null, y: null }, // empty until it's moved
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
   // askMod: offer to install the game mod. gameFolder: only when picked by hand.
@@ -34,7 +32,7 @@ const DEFAULTS = {
 };
 
 const NAMES = {
-  toggleKey: 'Show or hide', lockKey: 'Open or close the list', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  lockKey: 'Expand or minimize', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
   followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
   pinsKey: 'Pinned recipes on or off',
 };
@@ -83,7 +81,7 @@ function cleanPins(p) {
 
 function cleanPanel(p) {
   const at = (v) => (Number.isFinite(v) ? v : null);
-  return { x: at(p?.x), y: at(p?.y), min: p?.min === true };
+  return { x: at(p?.x), y: at(p?.y) };
 }
 
 function clean(s) {

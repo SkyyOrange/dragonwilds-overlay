@@ -38,7 +38,7 @@ function programOf(pid) {
   return ok ? Buffer.from(name.buffer, 0, size[0] * 2).toString('utf16le') : '';
 }
 
-// What is in front: { program, folder: the game's, known: the game has been seen, front: 'game' | 'self' | 'other', open, sameScreen, area: where the game's window is, in real pixels }. Null where this can't be told.
+// What is in front: { program, folder: the game's, known: the game has been seen, running: and hasn't been closed since, front: 'game' | 'self' | 'other', open, sameScreen, area: where the game's window is, in real pixels }. Null where this can't be told.
 function look() {
   if (process.platform !== 'win32') return null;
   windows ??= load();
@@ -53,6 +53,7 @@ function look() {
   }
   const open = game !== null && windows.exists(game) && !windows.minimised(game);
   return {
+    running: game !== null && windows.exists(game),
     program,
     folder: gameFolder,
     known: game !== null,

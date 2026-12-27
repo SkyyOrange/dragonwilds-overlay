@@ -137,7 +137,6 @@ let aligning = null;
 let visible = true;
 let watching = false; // looking for the game's map on the screen
 let following = false; // and placing our map on it
-let tucked = false; // hidden, except for the Open button on the game's map
 const active = new Map(); // id -> { layer, color }
 
 const badgeRadius = (zoom) => Math.round(Math.max(8, Math.min(15, 6 + zoom * 2)) * settings.markerSize);
@@ -354,13 +353,11 @@ function setThrough(value) {
 }
 
 function checkMouse(x, y) {
-  if (document.body.classList.contains('locked')) {
-    setThrough(!(gameMapOpen && document.elementFromPoint(x, y)?.closest('#reopen')));
-    return;
-  }
-  const ours = (!following && !peeking) || document.querySelector('dialog[open]')
-    || document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #pins, #recipes');
-  if (!holding) setThrough(!ours);
+  if (holding) return;
+  const at = document.elementFromPoint(x, y);
+  // Minimized, only the panel's title takes the mouse, and not while the game is using it to look around.
+  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel') && !(playing && !inMenu)));
+  else setThrough(!((!following && !peeking) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')));
 }
 addEventListener('mousemove', (e) => { mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
 addEventListener('pointerdown', () => { holding = true; }, true);
@@ -385,6 +382,7 @@ function showPlayer(where) {
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   $('mod-old').hidden = !where?.old;
+  if (mouseAt && document.body.classList.contains('locked')) checkMouse(...mouseAt);
   if (playing && inMenu !== wasInMenu) { if (inMenu) Follow.soon(); else menuClosed(); }
   showInMenu();
   showNative();
@@ -492,7 +490,7 @@ let sending;
 function sendToGame() {
   clearTimeout(sending);
   sending = setTimeout(async () => {
-    const want = settings.native && settings.mode === 'game' && visible && !tucked && !aligning;
+    const want = settings.native && settings.mode === 'game' && visible && !aligning;
     const list = want ? entries.filter((e) => active.has(e.id)) : [];
     if (!list.length && sent && !sent.count) return;
     sent = null;
@@ -561,18 +559,8 @@ function setGameMap(value) {
   if (value === gameMapOpen) return;
   gameMapOpen = value;
   document.body.classList.toggle('on-map', value);
-  showHide();
-  // The Open button may go away from under the mouse.
-  if (!value && document.body.classList.contains('locked')) setThrough(true);
   overlay.gameMap(value);
 }
-
-// On the game's map, Hide leaves only the Open button there. Anywhere else the list just closes, and the minimap stays.
-function showHide() {
-  $('hide-text').textContent = gameMapOpen ? 'Hide' : 'Close';
-  $('toggle-key').textContent = keyName(gameMapOpen ? settings.toggleKey : settings.lockKey);
-}
-const closeOverlay = () => (gameMapOpen ? overlay.hide() : overlay.lock());
 
 function menuClosed() {
   if (!gameMapOpen) return;
@@ -718,8 +706,7 @@ function endAlign() {
 let keyNames; // setting -> what the shortcut does
 
 function showKeys() {
-  $('reopen-key').textContent = keyName(settings.toggleKey);
-  showHide();
+  $('panel-fold').title = keyName(settings.lockKey);
   for (const b of $('keys').querySelectorAll('button')) b.textContent = keyName(settings[b.dataset.key]) || 'Off';
 }
 
@@ -749,8 +736,8 @@ function captureKey(button, name) {
   const say = (text, bad) => { message.textContent = text; message.classList.toggle('bad', !!bad); };
   overlay.pauseKeys();
   button.textContent = 'Press keys';
-  // Without these two there might be no way back to the overlay.
-  const needed = name === 'toggleKey' || name === 'lockKey';
+  // While the game has the mouse, there's no other way to the list.
+  const needed = name === 'lockKey';
   say(`Press any key, alone or with Ctrl, Alt or Shift. Esc cancels.${needed ? '' : ' Backspace turns it off.'}`);
   const finish = async (value) => {
     removeEventListener('keydown', onKey, true);
@@ -818,45 +805,58 @@ function closeSettings() {
 }
 
 // ---- Moving and minimizing the list ------------------------------------------
-// Minimized, only its title stays, and the bar at the top goes too.
+// It's always on screen. Minimized, only its title stays, with the buttons for recipes and the minimap.
 function setUpPanel() {
   const place = settings.panel;
   const panel = $('panel');
   const save = () => overlay.setSettings({ panel: place });
 
   function layout() {
-    document.body.classList.toggle('folded', place.min);
-    $('panel-fold').textContent = place.min ? 'Expand' : 'Minimize';
-    $('panel-fold').setAttribute('aria-expanded', !place.min);
+    const min = peeking || document.body.classList.contains('locked');
+    $('panel-fold').textContent = min ? 'Expand' : 'Minimize';
+    $('panel-fold').setAttribute('aria-expanded', !min);
     if (place.x == null || place.y == null) return;
     // Always fully on screen. The place itself is kept, so a list pushed up by expanding goes back down when minimized.
     panel.style.left = `${Math.min(Math.max(place.x, 0), Math.max(0, innerWidth - panel.offsetWidth))}px`;
     panel.style.top = `${Math.min(Math.max(place.y, 0), Math.max(0, innerHeight - panel.offsetHeight))}px`;
   }
 
-  $('panel-fold').addEventListener('click', () => { place.min = !place.min; layout(); save(); });
+  $('panel-fold').addEventListener('click', () => {
+    if (peeking) overlay.show();
+    else if (document.body.classList.contains('locked')) overlay.open();
+    else overlay.lock();
+  });
   $('panel-bar').addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
     e.preventDefault();
-    const bar = e.currentTarget;
     const from = panel.getBoundingClientRect();
-    bar.setPointerCapture(e.pointerId);
     const move = (ev) => {
+      if (!ev.buttons) { stop(); return; }
       place.x = Math.min(Math.max(from.x + ev.clientX - e.clientX, 0), innerWidth - from.width);
       place.y = Math.min(Math.max(from.y + ev.clientY - e.clientY, 0), innerHeight - from.height);
       layout();
     };
-    bar.addEventListener('pointermove', move);
-    bar.addEventListener('lostpointercapture', () => { bar.removeEventListener('pointermove', move); save(); }, { once: true });
+    // Minimized, the window doesn't have the keyboard, and setPointerCapture doesn't hold there. It covers the
+    // whole screen, so listening on all of it does the same.
+    const stop = () => {
+      removeEventListener('pointermove', move);
+      for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, stop);
+      save();
+    };
+    addEventListener('pointermove', move);
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, stop);
   });
   // Also when it comes back from being hidden, because it can't be measured while it is.
   new ResizeObserver(() => { if (panel.offsetWidth) layout(); }).observe(panel);
   addEventListener('resize', layout);
   layout();
+  return { layout };
 }
 
 // ---- Start ---------------------------------------------------------------
 async function init() {
+  let latestLocked; // it can change while everything else is still loading
+  overlay.onLocked((value) => { latestLocked = value; });
   let latestMod; // it can change while everything else is still loading
   overlay.onMod((value) => { latestMod = value; showMod(value); });
   let latestUpdate;
@@ -941,10 +941,14 @@ async function init() {
     recipes.show(value);
     $('recipes-toggle').setAttribute('aria-pressed', value);
   };
-  $('recipes-toggle').addEventListener('click', () => showRecipes(!recipes.shown));
+  $('recipes-toggle').addEventListener('click', () => {
+    if (document.body.classList.contains('locked')) overlay.recipes();
+    else showRecipes(!recipes.shown);
+  });
   overlay.onPeek((value) => {
     peeking = value;
     document.body.classList.toggle('peek', value);
+    panel.layout();
     recipes.show(value);
     $('recipes-toggle').setAttribute('aria-pressed', value);
   });
@@ -1036,10 +1040,7 @@ async function init() {
     updateFollow();
   });
   $('align').addEventListener('click', startAlign);
-  $('hide').addEventListener('click', closeOverlay);
-  setUpPanel();
-  $('reopen').addEventListener('click', () => overlay.open());
-  $('quit').addEventListener('click', () => overlay.quit());
+  const panel = setUpPanel();
   $('open-settings').addEventListener('click', () => openSettings());
   overlay.onOpenSettings(() => { if (aligning) endAlign(); openSettings(); });
   for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
@@ -1055,11 +1056,10 @@ async function init() {
   $('key-notice').lastElementChild.addEventListener('click', () => { $('key-notice').hidden = true; });
   $('open-credits').addEventListener('click', () => $('credits').showModal());
   document.querySelector('[data-wiki]').addEventListener('click', (e) => overlay.openWiki(e.currentTarget.dataset.wiki));
-  overlay.onLocked((value, tuck) => {
+  const showLocked = (value) => {
     if (value && aligning) endAlign();
     document.body.classList.toggle('locked', value);
-    document.body.classList.toggle('tucked', tuck);
-    if (tuck !== tucked) { tucked = tuck; sendToGame(); }
+    panel.layout();
     through = value; // the main process has just decided who gets the mouse
     holding = false;
     // The big map was hidden, so its size needs measuring again.
@@ -1067,9 +1067,11 @@ async function init() {
     // Nothing of ours can be clicked while playing, so leave nothing open that needs closing.
     else { endPing(); closeSettings(); if (recipes.shown) { recipes.show(false); $('recipes-toggle').setAttribute('aria-pressed', false); } }
     if (value) document.activeElement?.blur();
-    // Hide and Open share a place, so the mouse may already be on the other one.
+    // The mouse may still be on the title, which takes clicks either way.
     if (mouseAt) checkMouse(...mouseAt);
-  });
+  };
+  overlay.onLocked(showLocked);
+  showLocked(latestLocked ?? data.locked);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if ($('settings').open) { closeSettings(); return; }
@@ -1077,7 +1079,7 @@ async function init() {
     if (aligning) endAlign();
     else if (recipes.shown) showRecipes(false);
     else if (ping) donePinging();
-    else closeOverlay();
+    else overlay.lock();
   });
   // Shortcuts that are a single letter would otherwise get in the way of typing in our own search boxes.
   const typing = (e, value) => { if (e.target.matches?.('input[type=search]')) overlay.typing(value); };

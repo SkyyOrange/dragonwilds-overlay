@@ -67,13 +67,18 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 .player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 
 #panel {
-  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 330px; height: min(800px, 82vh);
+  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 344px; height: min(800px, 82vh);
   display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
-#panel-bar { display: flex; align-items: center; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
+#panel-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
 #panel-bar span { flex: 1; font-weight: 600; }
-.folded #panel { width: 220px; height: auto; }
-.folded #panel > :not(#panel-bar), .folded #bar { display: none; }
+/* Minimized: only the title and its buttons, over the game. */
+:is(.locked, .peek) #panel { height: auto; }
+:is(.locked, .peek) #panel > :not(#panel-bar) { display: none; }
+#view { display: flex; gap: 8px; padding: 2px 12px 8px; }
+.switch { flex: 1; display: flex; }
+.switch button { flex: 1; }
+#opacity-label { display: flex; justify-content: space-between; align-items: center; padding: 0 14px 8px; color: var(--dim); }
 .search { padding: 4px 12px 8px; }
 input[type=search] {
   width: 100%; font: inherit; color: var(--ink); background: var(--raised);
@@ -127,13 +132,6 @@ button.link { background: none; border: 0; padding: 0; color: var(--gold); text-
 .more { background: none; border: 0; padding: 2px 6px; color: var(--dim); }
 footer { display: flex; justify-content: space-between; padding: 6px 8px; border-top: 1px solid var(--line); }
 
-#bar {
-  position: absolute; z-index: 1000; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px;
-  max-width: calc(100vw - 378px); flex-wrap: wrap; justify-content: flex-end; /* clear of the list on small screens */
-  background: var(--ground); border-radius: 8px; padding: 8px;
-}
-#bar label { display: flex; align-items: center; gap: 8px; color: var(--dim); padding: 0 4px; }
-.switch { display: flex; }
 .switch button:first-child { border-radius: 5px 0 0 5px; }
 .switch button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
 .switch button[aria-checked=true] { background: var(--gold); border-color: var(--gold); color: #1a1507; }
@@ -150,16 +148,12 @@ kbd { font: inherit; color: var(--dim); margin-left: 4px; }
 }
 #ping-text { margin-right: 8px; }
 .locked #ping, .peek #ping { display: none; }
-/* Where Hide was, on the game's map only. */
-#reopen { position: absolute; z-index: 1000; top: 16px; right: 16px; display: none; padding: 10px 14px; background: var(--ground); }
-.on-map.locked #reopen { display: block; }
-.tucked #map, .tucked #mini, .tucked #pins { display: none; }
 .ping { pointer-events: none; }
 .ping::before, .ping::after { content: ''; position: absolute; inset: 0; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px rgb(12 16 13 / .7); }
 .ping::after { animation: ping 1.6s ease-out infinite; }
 @keyframes ping { from { transform: scale(1); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ping::after { animation: none; } }
-.aligning #panel, .aligning #bar, .locked #panel, .locked #bar, .locked #hint { display: none; }
+.aligning #panel, .locked #hint { display: none; }
 .aligning #map { cursor: crosshair; }
 
 dialog { background: var(--ground); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 20px 24px; width: 400px; }
@@ -186,7 +180,7 @@ dialog form { text-align: right; margin-top: 16px; }
 
 /* ---- Recipes ---- */
 /* Opened on its own over the game: nothing else of ours that wasn't there before. */
-.peek #panel, .peek #bar, .peek #hint, .peek:not(.game) #map { display: none; }
+.peek #hint, .peek:not(.game) #map { display: none; }
 #recipes {
   position: absolute; z-index: 1100; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(1040px, calc(100vw - 32px)); height: min(760px, calc(100vh - 32px));

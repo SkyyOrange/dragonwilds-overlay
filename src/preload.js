@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 // Which change of locked the page last heard about, counted from before the page itself has started.
 let switches = 0;
-ipcRenderer.on('locked', (_e, _value, _tucked, count) => { switches = count; });
+ipcRenderer.on('locked', (_e, _value, count) => { switches = count; });
 
 contextBridge.exposeInMainWorld('overlay', {
   getData: () => ipcRenderer.invoke('data:get'),
@@ -25,9 +25,8 @@ contextBridge.exposeInMainWorld('overlay', {
   onPeek: (fn) => ipcRenderer.on('peek', (_e, value) => fn(value)),
   open: () => ipcRenderer.invoke('overlay:open'),
   gameMap: (value) => ipcRenderer.invoke('game-map', value),
-  hide: () => ipcRenderer.invoke('overlay:hide'),
+  recipes: () => ipcRenderer.invoke('overlay:recipes'),
   lock: () => ipcRenderer.invoke('overlay:lock'),
-  quit: () => ipcRenderer.invoke('overlay:quit'),
   openWiki: (page) => ipcRenderer.invoke('wiki:open', page),
   mouseThrough: (value) => ipcRenderer.invoke('mouse:through', value, switches),
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
@@ -35,5 +34,5 @@ contextBridge.exposeInMainWorld('overlay', {
   onMod: (fn) => ipcRenderer.on('mod', (_e, value) => fn(value)),
   updateAction: (name) => ipcRenderer.invoke('update:action', name),
   onUpdate: (fn) => ipcRenderer.on('update', (_e, value) => fn(value)),
-  onLocked: (fn) => ipcRenderer.on('locked', (_e, value, tucked) => fn(value, tucked)),
+  onLocked: (fn) => ipcRenderer.on('locked', (_e, value) => fn(value)),
 });
