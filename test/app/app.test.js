@@ -1077,6 +1077,8 @@ test('stays minimized or expanded on the game\'s map as the player left it, and 
   await page.waitForFunction(() => playing && inMenu);
   screen = 'play';
   await page.waitForSelector('body.locked:not(.on-map)', { timeout: 1500 });
+  // Even if the map was still being tracked, the minimap is back.
+  assert.strictEqual(await page.evaluate(() => { document.body.classList.add('tracking'); return getComputedStyle($('mini')).visibility; }), 'visible');
   await js('close_()');
   clearInterval(alive);
   await app.evaluate(() => globalThis.fake.destroy());

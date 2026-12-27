@@ -8,12 +8,12 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.17.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.17.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **One panel, always on screen** (0.17.0, `#panel`, `setUpPanel` in `renderer/app.js`). It holds the list, the view switch, opacity and line-up, and its title has **Recipes**, **Minimap** and **Expand/Minimize**. It can be moved by the title and minimized to it, never hidden or closed. Alt+L does the same as the button, and Esc or closing the window minimizes. There is no Alt+M, Hide, Open or top bar any more. Quit is only in the tray icon's menu.
-- **Minimized** (called `locked` in the code): the game gets all keys and all clicks, except on the panel's title. Our own big map is hidden and the minimap stays. When the mod says the player is in normal play, with no menu open, the title lets clicks through too (`checkMouse`), because the game then uses the mouse to look around.
+- **Minimized** (called `locked` in the code): the game gets all keys and all clicks, except on the panel's title. Our own big map is hidden and the minimap stays. The title takes the mouse when Windows says a pointer is showing (`pointer` in `src/presence.js`, `watchPointer` in `src/main.js`), the mod says a menu is open, or the game's map is open (`checkMouse`). Otherwise the game uses the mouse to look around, and the title lets clicks through too. Up to 0.17.0 only the mod's word counted.
 - **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
@@ -60,7 +60,7 @@ README.md covers how to run, test and build it.
 | `renderer/` | Everything visible: list, search, map (Leaflet), line-up steps |
 | `data/markers.json` | Built-in locations. Generated, so don't edit by hand |
 | `scripts/update-data.mjs`, `scripts/wiki-parse.mjs` | Rebuild that file from the wiki |
-| `test/unit`, `test/app` | Quick tests, and tests that drive the real app |
+| `test/unit`, `test/app` | Quick tests, and tests that drive the real app. `mouse.test.js` moves the real mouse, on Windows only. Run nothing else beside the app tests, because one of them measures lag |
 | `.github/workflows/build.yml` | Tests and builds on Windows for each pull request. The .exe is the run's `DragonwildsOverlay` artifact |
 
 Coordinates are game units. The map projection numbers in `renderer/app.js` come from the wiki's `MediaWiki:Gadget-maps.js`. If the wiki changes its map image, check them again there and in `BOUNDS` in `scripts/wiki-parse.mjs`.
@@ -102,7 +102,16 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Dungeons lie outside the surface map's coordinates (the wiki's dropped points form separate groups, such as around -150000, 100000), so the minimap was plain grey with only the arrow there. The owner first reported this as happening after a lodestone teleport, then said it was "because I was in a dungeon". Since 0.16.0 the minimap says so (`explain` in `renderer/minimap.js`). In tests, teleports within the surface map work.
 - Leaflet never asks again for a map picture that failed to load, which also left the map grey. This was found while looking into that report. Since 0.16.0 `tiles` in `renderer/app.js` tries again, after 1 second at first and at most every 30.
 
+- On 0.17.0 the owner reported: "The floating window gets stuck if trying to move on build or inventory screen. To release it I have to do ALT+L", and "the minimap tends to disappear forever". Three faults were reproduced with a real mouse on GitHub's Windows computers or found in the code, and fixed in 0.17.1:
+  - Where the mod said "play" although a pointer was showing, the title let every click through.
+  - After closing Recipes or minimizing, the overlay kept the keyboard, so the game got no keys until it was clicked. `returnToGame` hands it back.
+  - The player's position was sent only when it changed. If it arrived while the window was loading, the overlay believed there was no world, and hid the minimap, until the player moved.
+- A failed or ended screen capture could leave the map counted as open for good, which hides the minimap in **On game map**. That was found by reading the code and not seen happening. 0.17.1 tries again, and the minimap comes back as soon as the map closes.
+- The owner's files on 2026-12-27 showed the minimap switched on, so it wasn't turned off by accident.
+
 ## Owner's decisions
+
+- Dragging the panel and opening recipes should work "in inventory or other screens. not just map" (asked 2026-12-27).
 
 - "Only allow users to minimize, not close it. Combine recipes and minimap toggle with Find on map and always have it on screen just minimized when launched into game" (asked 2026-12-27). Built in 0.17.0. It replaces the parts of the older decisions below about the panel disappearing off the map, opening fully with the map, and the Hide and Open buttons.
 
@@ -163,6 +172,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
+- **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).
+- The title was tried with a real mouse over a stand-in for the game, not the game itself (`test/app/mouse.test.js`, Windows only). If the game draws its own pointer and hides Windows' one, only the mod's word counts, as before.
 - **0.17.0's panel has not been tried in the real game**, in particular clicking its title while minimized, with and without the mod. Tests use a stand-in for the map and made-up reports from the mod. Starting minimized again after the game itself is restarted has no test.
 - **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.
 - **0.16.0's dungeon note has not been tried in a real dungeon.** Tests use made-up positions outside the map. A dungeon whose coordinates fall inside the surface map's square would still show sea without a note.

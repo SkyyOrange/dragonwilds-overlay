@@ -17,6 +17,8 @@ let settings;
 let settingsPath;
 let locked = false; // minimized: only the panel's title, the minimap and pinned recipes show, and the game has the mouse and keys
 let switches = 0; // how often locked was set, to recognise mouse messages sent before the last time
+let taking = true; // the mouse goes to the overlay, not through it
+let pointer; // whether a pointer was last seen while it went through, or undefined to tell the window again
 let mapOpen = false; // the game's map is on screen
 let onMap = false; // expanded over the game's map, so it's minimized when the map closes
 let mapWanted = false; // expand with the game's map, because it was last left like that there
@@ -104,6 +106,7 @@ function createWindow() {
       });
     } else setLocked(true);
     watchGame();
+    watchPointer();
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -314,6 +317,27 @@ function watchGame() {
   }, 250);
 }
 
+// Minimized, the panel's title only takes the mouse while the game shows a pointer to click with. Over the title
+// the pointer is ours, so what the game wants can only be seen while the mouse goes through to it.
+// Windows keeps showing ours until the mouse moves, so a pointer only counts once it has.
+function watchPointer() {
+  let start = null;
+  let moved = false;
+  setInterval(() => {
+    if (quitting || !locked || away || taking) { start = null; moved = false; return; }
+    let found = null;
+    try { found = presence.pointer(); } catch { /* then the mod's word counts */ }
+    const settled = moved;
+    start ??= found?.where;
+    moved ||= found?.where !== start;
+    if (found?.shown && !settled) return;
+    const now = found && found.shown;
+    if (now === pointer) return;
+    pointer = now;
+    win.webContents.send('pointer', now);
+  }, 100);
+}
+
 function leave() {
   away = peek ? 'peek' : locked ? 'locked' : 'open';
   if (peek) { peek = false; win.webContents.send('peek', false); }
@@ -432,6 +456,8 @@ function setLocked(value, { focus = true } = {}) {
   if (peek) { peek = false; win.webContents.send('peek', false); }
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
+  taking = !value;
+  pointer = undefined;
   if (value) {
     // Hiding hands focus back to the game. Showing inactive then leaves it there.
     if (!win.isVisible()) moveToGame();
@@ -439,6 +465,7 @@ function setLocked(value, { focus = true } = {}) {
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
+    presence.returnToGame();
   } else {
     win.setFocusable(true);
     // Changing focusable on Windows can put the window back in the taskbar.
@@ -553,6 +580,16 @@ ipcMain.handle('mouse:through', (_e, value, after) => {
   // leave the two sides disagreeing, and the overlay deaf to the mouse.
   if (after !== switches) return;
   win.setIgnoreMouseEvents(value === true, { forward: true });
+  taking = value !== true;
+  pointer = undefined;
+});
+// Kept next to the mod's files, and started over when it gets long. It only says what was on screen and when.
+ipcMain.on('note', (_e, text) => {
+  const file = path.join(path.dirname(position.FILE), 'overlay-log.txt');
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${String(text).slice(0, 200)}\n`);
+  } catch { /* not worth stopping for */ }
 });
 ipcMain.handle('peek:end', () => endPeek());
 ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });

@@ -1,7 +1,7 @@
 {
   "name": "dragonwilds-overlay",
   "productName": "Dragonwilds Overlay",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "description": "Map overlay for RuneScape: Dragonwilds showing resources, mobs and quests",
   "author": "SkyyOrange",
   "private": true,
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit/unit.test.js",
-    "test:app": "node --test test/app/app.test.js",
+    "test:app": "node --test --test-concurrency=1 test/app/app.test.js test/app/mouse.test.js",
     "update-data": "node scripts/update-data.mjs",
     "dist": "electron-builder --win --x64 --publish never",
     "update-map": "node scripts/build-map-index.mjs",

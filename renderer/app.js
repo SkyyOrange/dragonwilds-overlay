@@ -339,11 +339,28 @@ function setMode(mode, keep = true) {
   applyView();
 }
 
+// Each change of what decides whether the minimap shows goes in overlay-log.txt, to find out why it went away.
+let noted = '';
+setInterval(() => {
+  if (!mini || document.hidden) return;
+  const on = (name) => document.body.classList.contains(name);
+  const state = [
+    `minimap ${settings.mini.on ? getComputedStyle($('mini-map')).visibility === 'visible' && $('mini').offsetWidth ? 'shown' : 'hidden' : 'off'}`,
+    on('peek') ? 'recipes' : on('locked') ? 'minimized' : 'expanded',
+    `mod ${playing ? (inMenu ? 'menu' : 'play') : 'silent'}`,
+    `pointer ${pointer === null ? 'unknown' : pointer ? 'yes' : 'no'}`,
+    `map ${gameMapOpen ? 'open' : 'closed'}${on('tracking') ? ' tracked' : ''}`,
+    settings.mode,
+  ].join(', ');
+  if (state !== noted) { noted = state; overlay.note(state); }
+}, 500);
+
 // ---- Mouse ---------------------------------------------------------------
 // Over the game's map, everything except our own controls lets the mouse through to the game.
 let through = false;
 let mouseAt = null;
 let peeking = false; // only the recipe window is open, over the game
+let pointer = null; // whether the game shows a mouse pointer, or null if that isn't known
 let holding = false; // a button went down on one of our controls
 
 function setThrough(value) {
@@ -355,11 +372,13 @@ function setThrough(value) {
 function checkMouse(x, y) {
   if (holding) return;
   const at = document.elementFromPoint(x, y);
-  // Minimized, only the panel's title takes the mouse, and not while the game is using it to look around.
-  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel') && !(playing && !inMenu)));
+  // Minimized, only the panel's title takes the mouse, and not while the game is using it to look around. Any of these
+  // is enough to know it isn't: the mod can miss a screen, and a game can draw its own pointer.
+  const free = pointer ?? !playing;
+  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel') && (free || inMenu || gameMapOpen)));
   else setThrough(!((!following && !peeking) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')));
 }
-addEventListener('mousemove', (e) => { mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
+addEventListener('mousemove', (e) => { if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
 addEventListener('pointerdown', () => { holding = true; }, true);
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
 
@@ -382,7 +401,11 @@ function showPlayer(where) {
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   $('mod-old').hidden = !where?.old;
-  if (mouseAt && document.body.classList.contains('locked')) checkMouse(...mouseAt);
+  if (document.body.classList.contains('locked') && !holding) {
+    // Back to playing with the mouse still on the title. Let go, to see whether the game shows a pointer.
+    if (playing && wasInMenu && !inMenu && !through) { pointer = pointer === null ? null : false; setThrough(true); }
+    if (mouseAt) checkMouse(...mouseAt);
+  }
   if (playing && inMenu !== wasInMenu) { if (inMenu) Follow.soon(); else menuClosed(); }
   showInMenu();
   showNative();
@@ -857,6 +880,10 @@ function setUpPanel() {
 async function init() {
   let latestLocked; // it can change while everything else is still loading
   overlay.onLocked((value) => { latestLocked = value; });
+  overlay.onPointer((value) => {
+    pointer = value;
+    if (mouseAt && document.body.classList.contains('locked')) checkMouse(...mouseAt);
+  });
   let latestMod; // it can change while everything else is still loading
   overlay.onMod((value) => { latestMod = value; showMod(value); });
   let latestUpdate;
@@ -894,12 +921,17 @@ async function init() {
     crs, tiles, world: WORLD, Mark, badgeRadius, refit,
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
+  // In words too: in a menu the minimap is hidden either way, so it can't show whether it's on.
+  const showMiniState = () => {
+    $('mini-toggle').setAttribute('aria-pressed', settings.mini.on);
+    $('mini-toggle').textContent = settings.mini.on ? 'Minimap on' : 'Minimap off';
+  };
   const showMini = (value) => {
     mini.setOn(value);
-    $('mini-toggle').setAttribute('aria-pressed', value);
+    showMiniState();
     overlay.setSettings({ mini: settings.mini });
   };
-  $('mini-toggle').setAttribute('aria-pressed', settings.mini.on);
+  showMiniState();
   $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
   overlay.onPosition(showPlayer);
   hasMod = data.hasMod;

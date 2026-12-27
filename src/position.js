@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const FILE = path.join(process.env.LOCALAPPDATA || require('node:os').tmpdir(), 'DragonwildsOverlay', 'position.txt');
 const EVERY = 100; // ms
+const AGAIN = 1000; // ms after which an unchanged position is sent again, in case the window missed it while loading
 const STALE = 3000; // ms without a change before the position is dropped
 
 // One line: "x y z yaw count screen end". The screen is "play" or "menu", and the mod before 0.6.0 leaves it out. "end" shows that the whole line was written.
@@ -23,6 +24,7 @@ function watch(send, file = FILE) {
   let last = null;
   let changed = 0;
   let known = false;
+  let sentAt = 0;
   // alive: the mod is running. inWorld: and so is the player's world.
   const state = { alive: false, inWorld: false };
   setInterval(() => {
@@ -34,9 +36,9 @@ function watch(send, file = FILE) {
       state.alive = true;
     }
     if (now?.world && last && now.count !== last.count) {
-      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu;
+      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.menu !== last.menu || Date.now() - sentAt >= AGAIN;
       known = true;
-      if (moved) send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, old: now.old });
+      if (moved) { sentAt = Date.now(); send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, old: now.old }); }
     }
     if (now) last = now;
     if (Date.now() - changed > STALE) state.alive = false;
