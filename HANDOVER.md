@@ -12,15 +12,16 @@ Version 0.16.0 is a working Electron app for Windows. It is a transparent, alway
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
-- **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
+- **Playing** (called `locked` in the code, Alt+L or closing the game's map): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
-- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or choosing Play with overlay on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or pressing Alt+L on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
+- **The list** (`#panel`, `setUpPanel` in `renderer/app.js`) can be moved by its title and minimized to it, which also puts the top bar away (0.16.0). There is no Play with overlay button any more: the list closes with the game's map, even if it was opened before the map. Off the map, the Hide button reads **Close** and leaves the minimap (`closeOverlay`).
 - **Bonuses** (0.16.0): the recipe window says what a thing does for the player, for the 612 things where the wiki does (`whatItDoes` in `renderer/recipes.js`). Nothing shows for the rest.
 - **Pinned recipes** (0.9.0): **Pin to screen** on a recipe keeps its ingredients on screen while playing. Several can be pinned, the box can be dragged, and Alt+P shows or hides it. It hides in menus and build mode like the minimap, with its own setting.
 - Minimap can be round, see-through, and hidden in menus.
@@ -99,6 +100,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Owner's decisions
 
+- Let the "node search" be moved, and "instead of allowing to hide the entire overlay with 'Play with Overlay' have it disappear when not on the map ingame and a minimize button to easily expand when needed" (asked 2026-12-27).
 - Recipes should explain the bonuses of food, gear and other items, if any apply (asked 2026-12-27).
 
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
@@ -127,6 +129,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 - "How the wiki on recipes explain the bonuses" was read as "Have the recipes window explain them".
 - Five effects that the wiki only names in its stats (Bleed, Burning, Poison, Lightness, Experienced Angler) have a one-line summary written by the assistant from their wiki pages (`EXPLAINED` in `scripts/bonus-parse.mjs`).
+- Minimizing the list also puts the top bar away, since the owner wanted the map clear. Alt+L still opens the list off the map, because Settings and the minimap's arrangement are needed there. **Hide** on the map was kept as it was.
 - The dungeon note doesn't name the dungeon, and there are no dungeon maps, because the wiki's map has only the surface.
 
 - The app itself never reads the game's memory or files. Only the optional mod touches the game.

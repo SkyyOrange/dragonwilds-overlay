@@ -115,7 +115,6 @@ function createTray() {
   tray.setToolTip('Dragonwilds Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
-    { label: 'Play with overlay', click: toggleLock },
     { label: 'Settings', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: quit },
@@ -407,6 +406,8 @@ function matchMap() {
   if (away || forced || peek) return;
   // The game keeps the keyboard, so its own key still closes the map.
   if (mapOpen && mapWanted && locked) setLocked(false, { focus: false });
+  // Opened before the map was: from now on it belongs to the map too.
+  else if (mapOpen && !locked) onMap = win.isVisible();
   else if (!mapOpen && onMap && !locked && win.isVisible()) setLocked(true);
 }
 

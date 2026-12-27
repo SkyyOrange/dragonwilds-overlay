@@ -67,10 +67,14 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 .player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 
 #panel {
-  position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
+  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 330px; height: min(800px, 82vh);
   display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
-.search { padding: 12px 12px 8px; }
+#panel-bar { display: flex; align-items: center; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
+#panel-bar span { flex: 1; font-weight: 600; }
+.folded #panel { width: 220px; height: auto; }
+.folded #panel > :not(#panel-bar), .folded #bar { display: none; }
+.search { padding: 4px 12px 8px; }
 input[type=search] {
   width: 100%; font: inherit; color: var(--ink); background: var(--raised);
   border: 1px solid var(--line); border-radius: 5px; padding: 9px 11px;

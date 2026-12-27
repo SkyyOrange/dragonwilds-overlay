@@ -15,9 +15,10 @@ let app;
 let page;
 
 async function launch() {
-  // There is no game here, so don't wait for it. One test below turns this on.
+  // There is no game here, so don't wait for it or look for its map. Tests below turn these on. Outside Windows the
+  // overlay's own map is in the picture of the screen, so it would be taken for the game's and open and close the list.
   const saved = path.join(profile, 'settings.json');
-  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false,"updates":false,"mode":"own"}');
+  if (!fs.existsSync(saved)) fs.writeFileSync(saved, '{"onlyInGame":false,"updates":false,"mode":"own","follow":false}');
   const exe = process.env.APP_EXE;
   app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: profile }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${profile}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   page = await app.firstWindow();
@@ -152,6 +153,47 @@ test('click through hides the controls, and hiding hides the window', async () =
   assert.strictEqual((await winState()).visible, true);
   await pressShortcutHandler(0);
   assert.strictEqual((await winState()).visible, false);
+});
+
+test('the list can be moved and minimized, and closing it off the game\'s map keeps the minimap', async () => {
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+  const box = () => page.locator('#panel').boundingBox();
+  const drag = async (dx, dy) => {
+    const b = await page.locator('#panel-bar').boundingBox();
+    await page.mouse.move(b.x + 30, b.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 30 + dx, b.y + 10 + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const start = await box();
+  await drag(200, 40);
+  const moved = await box();
+  assert.deepStrictEqual([moved.x, moved.y, moved.height], [start.x + 200, start.y + 40, start.height]);
+  await page.click('#panel-fold');
+  assert.ok((await box()).height < 60);
+  assert.ok(!(await page.isVisible('#search')) && !(await page.isVisible('#bar')));
+  await shot('minimized');
+  // At the bottom of the screen, expanding makes room, and minimizing goes back.
+  await drag(0, 5000);
+  const low = await box();
+  await page.click('#panel-fold');
+  const [open, high] = [await box(), await page.evaluate(() => innerHeight)];
+  assert.ok(open.height === start.height && open.y + open.height <= high, JSON.stringify(open));
+  assert.ok(await page.isVisible('#search') && await page.isVisible('#bar'));
+  await page.click('#panel-fold');
+  assert.strictEqual((await box()).y, low.y);
+  await page.waitForTimeout(200);
+  assert.strictEqual((await page.evaluate(() => overlay.getSettings())).panel.min, true);
+  await page.click('#panel-fold');
+  await drag(-5000, -5000);
+  await page.evaluate(() => { mini.setOn(true); });
+  assert.strictEqual((await page.textContent('#hide')).trim(), 'Close Alt+L');
+  await page.click('#hide');
+  await page.waitForSelector('body.locked:not(.tucked)');
+  assert.ok(await page.isVisible('#mini'));
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
 });
 
 test('choices survive a restart', async () => {
@@ -503,7 +545,7 @@ test('settings open from the icon near the clock, whatever the overlay is doing'
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
   // A second copy with its own profile, while the first holds the shortcuts.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
-  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false,"updates":false,"mode":"own"}');
+  fs.writeFileSync(path.join(other, 'settings.json'), '{"onlyInGame":false,"updates":false,"mode":"own","follow":false}');
   const exe = process.env.APP_EXE;
   const second = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: other }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${other}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] });
   try {
@@ -978,8 +1020,8 @@ test('opens and closes with the game\'s map, and once hidden leaves a button the
     await page.click('#mode-game');
     await page.waitForSelector('body.tracking', { timeout: 5000 });
   }
-  // Playing with the overlay keeps the markers and offers the button as well.
-  await page.click('#lock');
+  // The other shortcut keeps the markers and offers the button as well.
+  await page.evaluate(() => overlay.lock());
   await page.waitForSelector('body.locked:not(.tucked)');
   assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
   assert.ok(await page.isVisible('#map'));

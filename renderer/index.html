@@ -11,6 +11,9 @@
 <div id="map"></div>
 
 <aside id="panel" aria-label="Find on map">
+  <header id="panel-bar" title="Drag to move"><span>Find on map</span>
+    <button id="panel-fold" class="quiet" aria-expanded="true">Minimize</button>
+  </header>
   <div class="search">
     <input id="search" type="search" placeholder="Search ore, mobs, quests, people" aria-label="Search" autocomplete="off" spellcheck="false">
   </div>
@@ -35,8 +38,7 @@
   <button id="align">Line up</button>
   <button id="recipes-toggle" aria-pressed="false">Recipes</button>
   <button id="mini-toggle" aria-pressed="true">Minimap</button>
-  <button id="lock">Play with overlay <kbd id="lock-key"></kbd></button>
-  <button id="hide">Hide <kbd id="toggle-key"></kbd></button>
+  <button id="hide"><span id="hide-text">Hide</span> <kbd id="toggle-key"></kbd></button>
 </div>
 
 <button id="reopen">Open <kbd id="reopen-key"></kbd></button>

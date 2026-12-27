@@ -20,6 +20,8 @@ const DEFAULTS = {
   mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true },
   // Recipes kept on screen. x and y are filled in the first time there is one.
   pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
+  // The list. x and y stay empty until it's moved. min: only its title shows.
+  panel: { x: null, y: null, min: false },
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
   // askMod: offer to install the game mod. gameFolder: only when picked by hand.
@@ -32,7 +34,7 @@ const DEFAULTS = {
 };
 
 const NAMES = {
-  toggleKey: 'Show or hide', lockKey: 'Play with overlay', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
+  toggleKey: 'Show or hide', lockKey: 'Open or close the list', modeKey: 'Switch between the two maps', miniKey: 'Minimap on or off',
   followKey: 'Minimap follows me', zoomInKey: 'Minimap zoom in', zoomOutKey: 'Minimap zoom out', recipesKey: 'Recipes',
   pinsKey: 'Pinned recipes on or off',
 };
@@ -79,6 +81,11 @@ function cleanPins(p) {
   return { on: p?.on !== false, x: at(p?.x), y: at(p?.y), hideInMenus: p?.hideInMenus !== false, items };
 }
 
+function cleanPanel(p) {
+  const at = (v) => (Number.isFinite(v) ? v : null);
+  return { x: at(p?.x), y: at(p?.y), min: p?.min === true };
+}
+
 function clean(s) {
   const views = {};
   for (const mode of ['own', 'game']) {
@@ -92,6 +99,7 @@ function clean(s) {
     markerSize: within(s.markerSize, 0.6, 2, DEFAULTS.markerSize),
     mini: cleanMini(s.mini),
     pins: cleanPins(s.pins),
+    panel: cleanPanel(s.panel),
     follow: s.follow !== false,
     onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
