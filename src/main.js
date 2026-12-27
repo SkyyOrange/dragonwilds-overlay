@@ -115,7 +115,6 @@ function createTray() {
   tray.setToolTip('Dragonwilds Overlay');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
-    { label: 'Play with overlay', click: toggleLock },
     { label: 'Settings', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: quit },
@@ -296,14 +295,17 @@ function watchGame() {
       triedFolder = seen.folder;
       checkMod();
     }
-    if (settings.onlyInGame) {
-      // If Windows can't be asked, showing too much is better than never showing.
-      try { seen = presence.look(); present = isPresent(seen, mod, position.hasMod()); } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
-    }
+    // If Windows can't be asked, showing too much is better than never showing.
+    try {
+      seen = presence.look();
+      if (settings.onlyInGame) present = isPresent(seen, mod, position.hasMod());
+    } catch (e) { if (!misses) console.error('Can\'t tell what is in front:', e.message); }
     if (present) {
       misses = 0;
       forced = false;
       if (away) comeBack();
+      // The game's window may have been moved to another screen, or ours left behind on one.
+      else if (win.isVisible() && gameDisplay() && gameDisplay().id !== screen.getDisplayMatching(win.getBounds()).id) moveToGame();
     // Nothing is in front for a moment while focus moves, so be sure before hiding.
     } else if (++misses > 1 && !away && !forced) leave();
   }, 250);
@@ -327,7 +329,7 @@ function comeBack() {
   else if (before === 'hidden') hide();
   else if (before === 'open' || before === 'peek') {
     setLocked(false);
-    moveToMouseScreen();
+    moveToGame();
     // The game has only just come to the front, so leave it there.
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -346,15 +348,29 @@ function show() {
     forced = true;
     registerKeys();
   }
-  moveToMouseScreen();
+  moveToGame();
   setLocked(false);
   win.show();
   win.setAlwaysOnTop(true, 'screen-saver');
 }
 
-// Follow the player: open on whichever screen the mouse is on.
-function moveToMouseScreen() {
-  win.setBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds);
+// The screen the game is on. The mouse may be on another one, over a browser. Null while the game isn't open.
+function gameDisplay() {
+  if (forced || !seen?.open || !seen.area) return null;
+  // Windows counts in real pixels, and Electron in ones that depend on each screen's scaling.
+  return screen.getDisplayMatching(screen.screenToDipRect?.(null, seen.area) ?? seen.area);
+}
+
+// Without the game, open on whichever screen the mouse is on.
+function moveToGame() {
+  const { id, bounds } = gameDisplay() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const moved = screen.getDisplayMatching(win.getBounds()).id !== id;
+  win.setBounds(bounds);
+  // Between screens with different scaling, the size only comes out right the second time.
+  if (moved) {
+    win.setBounds(bounds);
+    win.webContents.send('moved');
+  }
 }
 
 function doneTyping() {
@@ -407,6 +423,8 @@ function matchMap() {
   if (away || forced || peek) return;
   // The game keeps the keyboard, so its own key still closes the map.
   if (mapOpen && mapWanted && locked) setLocked(false, { focus: false });
+  // Opened before the map was: from now on it belongs to the map too.
+  else if (mapOpen && !locked) onMap = win.isVisible();
   else if (!mapOpen && onMap && !locked && win.isVisible()) setLocked(true);
 }
 
@@ -432,7 +450,7 @@ function setLocked(value, { tuck = false, focus = true } = {}) {
   win.setIgnoreMouseEvents(value, { forward: true });
   if (value) {
     // Hiding hands focus back to the game. Showing inactive then leaves it there.
-    if (!win.isVisible()) moveToMouseScreen();
+    if (!win.isVisible()) moveToGame();
     else if (!before) win.hide();
     win.setFocusable(false);
     win.showInactive();
@@ -503,7 +521,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), bonuses: readData('bonuses.json'), hasMod: position.hasMod(), visible: win.isVisible(), notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());

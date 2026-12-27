@@ -1,6 +1,6 @@
 # Handover notes
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## Goal
 
@@ -8,19 +8,22 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.15.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.16.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
-- **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
+- **Playing** (called `locked` in the code, Alt+L or closing the game's map): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
-- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or choosing Play with overlay on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or pressing Alt+L on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- **Stays on the game's screen** (0.16.0, `gameDisplay` and `moveToGame` in `src/main.js`): Windows says where the game's window is. It used to open on the mouse's screen, so going to a browser on another monitor could take the minimap there for good (reported by the owner). The mouse's screen now only counts when the game isn't open.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
 - **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
+- **The list** (`#panel`, `setUpPanel` in `renderer/app.js`) can be moved by its title and minimized to it, which also puts the top bar away (0.16.0). There is no Play with overlay button any more: the list closes with the game's map, even if it was opened before the map. Off the map, the Hide button reads **Close** and leaves the minimap (`closeOverlay`).
+- **Bonuses** (0.16.0): the recipe window says what a thing does for the player, for the 612 things where the wiki does (`whatItDoes` in `renderer/recipes.js`). Nothing shows for the rest.
 - **Pinned recipes** (0.9.0): **Pin to screen** on a recipe keeps its ingredients on screen while playing. Several can be pinned, the box can be dragged, and Alt+P shows or hides it. It hides in menus and build mode like the minimap, with its own setting.
 - Minimap can be round, see-through, and hidden in menus.
 - **Map** in the recipe window (0.10.0) and the target button on each row of the list (0.11.0, with links to each person and place under a quest's Details) switch to our own map, move to the nearest location (or the busiest spot without the mod), and ping the closest 60 (`startPing` in `renderer/app.js`). Nothing is ticked unless **Keep on map** is pressed, and **Done** restores the previous view, and reopens the recipe window if it started there.
@@ -47,6 +50,7 @@ README.md covers how to run, test and build it.
 | `renderer/recipes.js` | The recipe window |
 | `data/recipes.json`, `data/items.png` | Recipes and item pictures. Generated by `scripts/update-recipes.mjs` with `scripts/recipe-parse.mjs` |
 | `data/sources.json` | Where things come from. Generated by `scripts/update-sources.mjs` with `scripts/source-parse.mjs`. `items[name].from` rows are `[kind, source, amount, chance from 0 to 1, 1 if it varies]`, `sold` rows are `[merchant, price, currency]`, and `hint` is what the item's wiki page says |
+| `data/bonuses.json` | What things do for the player, by wiki page. Generated by `scripts/update-bonuses.mjs` with `scripts/bonus-parse.mjs`. `stats` rows are `[label, value]`, `effects` rows are `[name or '', text, seconds or 0]`, and `set` lists what wearing 1, 2 and 3 pieces adds |
 | `renderer/pins.js` | The pinned recipes box. A pin's id is `output|picture|number of the way to make it` |
 | `scripts/wiki.mjs` | Wiki requests and picture packing shared by the scripts |
 | `data/map-index.bin` | Features of the wiki's map picture. Generated by `scripts/build-map-index.mjs` |
@@ -91,7 +95,14 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Drawing markers ahead along the drag (`drawMotion` in `renderer/app.js`) cut the typical lag in the app test from 137 ms to about 60 ms on the assistant's slow test machine. The app test prints this figure.
 - GitHub's Windows computers are too slow and uneven to judge lag: 0.4.0 measured 141 ms on one run and 471 to 495 ms on another. Run side by side on one of them, 0.5.0 was no slower (mostly 424 to 502 ms, with one worse run), whether the list or minimap was open or not. So the 150 ms limit is only checked outside CI, where 1000 ms applies. Compare versions on the same computer before blaming a change.
 
+- Bonuses come from the wiki's `Infobox Item`, `Weapon`, `Armour`, `Trinket`, `Tool`, `Bonus Perk` and `Prayer info` templates, and perk descriptions from its `perk` bucket. The game writes key words in capitals, and `calm` puts them in normal case. Most special attacks' own wiki pages are empty, so only their name and cost are shown.
+- Dungeons lie outside the surface map's coordinates (the wiki's dropped points form separate groups, such as around -150000, 100000), so the minimap was plain grey with only the arrow there. The owner first reported this as happening after a lodestone teleport, then said it was "because I was in a dungeon". Since 0.16.0 the minimap says so (`explain` in `renderer/minimap.js`). In tests, teleports within the surface map work.
+- Leaflet never asks again for a map picture that failed to load, which also left the map grey. This was found while looking into that report. Since 0.16.0 `tiles` in `renderer/app.js` tries again, after 1 second at first and at most every 30.
+
 ## Owner's decisions
+
+- Let the "node search" be moved, and "instead of allowing to hide the entire overlay with 'Play with Overlay' have it disappear when not on the map ingame and a minimize button to easily expand when needed" (asked 2026-12-27).
+- Recipes should explain the bonuses of food, gear and other items, if any apply (asked 2026-12-27).
 
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
@@ -117,6 +128,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Assumptions made by the assistant
 
+- "How the wiki on recipes explain the bonuses" was read as "Have the recipes window explain them".
+- Five effects that the wiki only names in its stats (Bleed, Burning, Poison, Lightness, Experienced Angler) have a one-line summary written by the assistant from their wiki pages (`EXPLAINED` in `scripts/bonus-parse.mjs`).
+- Minimizing the list also puts the top bar away, since the owner wanted the map clear. Alt+L still opens the list off the map, because Settings and the minimap's arrangement are needed there. **Hide** on the map was kept as it was.
+- The dungeon note doesn't name the dungeon, and there are no dungeon maps, because the wiki's map has only the surface.
+
 - The app itself never reads the game's memory or files. Only the optional mod touches the game.
 - A menu is taken to be open when the game shows its mouse cursor or ignores looking around. It also looks for yes/no settings on the player whose names mention building, but this game has none.
 - The owner's screenshot of a web map was treated as inspiration for the list and toggles.
@@ -139,6 +155,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The shortcuts Alt+M and Alt+L were picked to avoid TH.GL's F5 to F10 keys. They haven't been checked against the game's own keys.
 
 ## Not tested or unfinished
+
+- **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.
+- **0.16.0's dungeon note has not been tried in a real dungeon.** Tests use made-up positions outside the map. A dungeon whose coordinates fall inside the surface map's square would still show sea without a note.
 
 - The owner tried 0.3.0 over the real game: the game ran smoothly and markers were accurate but "kinda delayed". For 0.4.0 the owner said "dragging feels better".
 - The owner reported the minimap not hiding in build mode, chests or the main menu on 0.7.0. The cause was that the game still ran the 0.5.0 mod. On 2026-12-25 the assistant replaced it on the owner's PC, with their approval, and a game restart was needed. Since 0.7.1 the overlay hides the minimap when the mod has run before but reports no position (main menu), and shows a notice when the mod is the old format. The owner then confirmed that hiding works in build mode too. The player has no building setting (see `mod-log.txt`), so it must be recognised by the mouse cursor or by looking around being ignored.

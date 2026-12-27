@@ -259,6 +259,33 @@ test('sources are read from the wiki, best chance first', async () => {
   assert.strictEqual(s.hintFrom("{{Infobox Item|name=X}}\n'''X''' is [[red]]. It is found in [[Y]].\n\n==More=="), 'It is found in Y.');
 });
 
+test('bonuses are read from the wiki in plain words', async () => {
+  const { bonusesOf, effectsOf, perkText } = await import('../../scripts/bonus-parse.mjs');
+  assert.strictEqual(perkText('Grants a 30% XP BOOST for the [[Prayer|ARTISAN]] Skill'), 'Grants a 30% XP boost for the Prayer skill');
+  const perks = new Map([['Meaty Meal', 'Reduces hunger drain by 25%']]);
+  assert.deepStrictEqual(bonusesOf('{{Infobox Item|name=Pie|health=60|sustenance=Moderate (30)|hydration=0}}\n{{Infobox Bonus Perk|perk1=Meaty Meal|duration1=600}}', perks), {
+    stats: [['Health', '+60'], ['Sustenance (hunger)', '+30']], effects: [['Meaty Meal', 'Reduces hunger drain by 25%', 600]],
+  });
+  assert.deepStrictEqual(bonusesOf('{{Infobox Weapon|power=8|damagetype=Slash|basedmg=89 - 187|durability=1900|specialaction=[[Leap]] ([[File:A.png|width=25x25]] 25)}}', perks), {
+    stats: [['Power level', '8'], ['Damage', '89–187 Slash'], ['Durability', '1,900']], effects: [['Special attack', 'Leap, uses 25% of the special attack bar', 0]],
+  });
+  assert.deepStrictEqual(bonusesOf('{{Infobox Armour|meleedefence=+5|magicdefence=+0|setbonus1=-33% Cost|setbonus2=+50% Crit}}', perks), { stats: [['Melee defence', '+5']], set: ['-33% Cost', '+50% Crit'] });
+  assert.deepStrictEqual(effectsOf("* VELGAR'S FURY:\nPARRYING hurts\n* Reduced DURABILITY"), [["Velgar's fury", 'Parrying hurts'], ['', 'Reduced durability']]);
+  assert.strictEqual(bonusesOf('{{Infobox Item|name=Stone}}', perks), null);
+});
+
+test('shipped bonuses belong to things in the recipe window and are explained', () => {
+  const read = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, `../../data/${n}.json`), 'utf8'));
+  const { items } = read('bonuses');
+  const pages = new Set([...read('recipes').recipes.map((r) => r.page), ...Object.entries(read('sources').items).map(([n, s]) => s.page ?? n)]);
+  assert.ok(Object.keys(items).length > 500);
+  for (const [name, b] of Object.entries(items)) {
+    assert.ok(pages.has(name), name);
+    for (const e of b.effects ?? []) assert.ok(e[1], `${name}: ${e[0]}`);
+  }
+  assert.ok(!/[{}|<>]|\[\[|undefined/.test(Object.values(items).flatMap((b) => [b.stats, b.effects, b.set].flat(2)).join(' ')), 'leftover wiki markup');
+});
+
 test('every ingredient that nobody makes says where to get it', () => {
   const read = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, `../../data/${n}.json`), 'utf8'));
   const { recipes } = read('recipes');

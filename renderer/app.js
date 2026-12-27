@@ -39,9 +39,24 @@ function refit(m) {
   m.setView(centre, m.getZoom(), { animate: false });
 }
 
-const tiles = () => L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
-  bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
-});
+// Leaflet leaves a piece of map empty for good when its picture fails to load once, so ask for it again.
+// onTrouble(true or false): whether pieces are missing right now.
+function tiles(onTrouble = () => {}) {
+  const layer = L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
+    bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
+  });
+  const failed = new Map(); // piece -> how often it failed
+  const forget = ({ tile }) => { if (failed.delete(tile) && !failed.size) onTrouble(false); };
+  layer.on('tileerror', ({ tile }) => {
+    const times = (failed.get(tile) ?? 0) + 1;
+    failed.set(tile, times);
+    onTrouble(true);
+    const { src } = tile;
+    setTimeout(() => { if (failed.has(tile)) tile.src = src; }, Math.min(1000 * 2 ** (times - 1), 30000));
+  });
+  layer.on('tileload tileunload', forget);
+  return layer;
+}
 tiles().addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
 
@@ -546,10 +561,18 @@ function setGameMap(value) {
   if (value === gameMapOpen) return;
   gameMapOpen = value;
   document.body.classList.toggle('on-map', value);
+  showHide();
   // The Open button may go away from under the mouse.
   if (!value && document.body.classList.contains('locked')) setThrough(true);
   overlay.gameMap(value);
 }
+
+// On the game's map, Hide leaves only the Open button there. Anywhere else the list just closes, and the minimap stays.
+function showHide() {
+  $('hide-text').textContent = gameMapOpen ? 'Hide' : 'Close';
+  $('toggle-key').textContent = keyName(gameMapOpen ? settings.toggleKey : settings.lockKey);
+}
+const closeOverlay = () => (gameMapOpen ? overlay.hide() : overlay.lock());
 
 function menuClosed() {
   if (!gameMapOpen) return;
@@ -695,8 +718,8 @@ function endAlign() {
 let keyNames; // setting -> what the shortcut does
 
 function showKeys() {
-  $('toggle-key').textContent = $('reopen-key').textContent = keyName(settings.toggleKey);
-  $('lock-key').textContent = keyName(settings.lockKey);
+  $('reopen-key').textContent = keyName(settings.toggleKey);
+  showHide();
   for (const b of $('keys').querySelectorAll('button')) b.textContent = keyName(settings[b.dataset.key]) || 'Off';
 }
 
@@ -794,6 +817,44 @@ function closeSettings() {
   mini.preview(false);
 }
 
+// ---- Moving and minimizing the list ------------------------------------------
+// Minimized, only its title stays, and the bar at the top goes too.
+function setUpPanel() {
+  const place = settings.panel;
+  const panel = $('panel');
+  const save = () => overlay.setSettings({ panel: place });
+
+  function layout() {
+    document.body.classList.toggle('folded', place.min);
+    $('panel-fold').textContent = place.min ? 'Expand' : 'Minimize';
+    $('panel-fold').setAttribute('aria-expanded', !place.min);
+    if (place.x == null || place.y == null) return;
+    // Always fully on screen. The place itself is kept, so a list pushed up by expanding goes back down when minimized.
+    panel.style.left = `${Math.min(Math.max(place.x, 0), Math.max(0, innerWidth - panel.offsetWidth))}px`;
+    panel.style.top = `${Math.min(Math.max(place.y, 0), Math.max(0, innerHeight - panel.offsetHeight))}px`;
+  }
+
+  $('panel-fold').addEventListener('click', () => { place.min = !place.min; layout(); save(); });
+  $('panel-bar').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    e.preventDefault();
+    const bar = e.currentTarget;
+    const from = panel.getBoundingClientRect();
+    bar.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      place.x = Math.min(Math.max(from.x + ev.clientX - e.clientX, 0), innerWidth - from.width);
+      place.y = Math.min(Math.max(from.y + ev.clientY - e.clientY, 0), innerHeight - from.height);
+      layout();
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('lostpointercapture', () => { bar.removeEventListener('pointermove', move); save(); }, { once: true });
+  });
+  // Also when it comes back from being hidden, because it can't be measured while it is.
+  new ResizeObserver(() => { if (panel.offsetWidth) layout(); }).observe(panel);
+  addEventListener('resize', layout);
+  layout();
+}
+
 // ---- Start ---------------------------------------------------------------
 async function init() {
   let latestMod; // it can change while everything else is still loading
@@ -830,7 +891,7 @@ async function init() {
 
   let saveMini;
   mini = Minimap.create({
-    crs, tiles, Mark, badgeRadius, refit,
+    crs, tiles, world: WORLD, Mark, badgeRadius, refit,
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
   const showMini = (value) => {
@@ -845,7 +906,7 @@ async function init() {
   showPlayer(null);
 
   // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
-  const recipes = Recipes.create(data.recipes, data.sources, {
+  const recipes = Recipes.create(data.recipes, data.sources, data.bonuses, {
     openWiki: overlay.openWiki,
     close: () => showRecipes(false),
     findOnMap(full) {
@@ -966,9 +1027,17 @@ async function init() {
     clearTimeout(hiding);
     hiding = setTimeout(() => { visible = value; if (!value) { endPing(); closeSettings(); } updateFollow(); }, value ? 0 : 600);
   });
+  // On another screen now, so watch that one.
+  overlay.onMoved(() => {
+    if (!watching) return;
+    watching = false;
+    Follow.stop();
+    setGameMap(false);
+    updateFollow();
+  });
   $('align').addEventListener('click', startAlign);
-  $('lock').addEventListener('click', () => overlay.lock());
-  $('hide').addEventListener('click', () => overlay.hide());
+  $('hide').addEventListener('click', closeOverlay);
+  setUpPanel();
   $('reopen').addEventListener('click', () => overlay.open());
   $('quit').addEventListener('click', () => overlay.quit());
   $('open-settings').addEventListener('click', () => openSettings());
@@ -1008,7 +1077,7 @@ async function init() {
     if (aligning) endAlign();
     else if (recipes.shown) showRecipes(false);
     else if (ping) donePinging();
-    else overlay.hide();
+    else closeOverlay();
   });
   // Shortcuts that are a single letter would otherwise get in the way of typing in our own search boxes.
   const typing = (e, value) => { if (e.target.matches?.('input[type=search]')) overlay.typing(value); };

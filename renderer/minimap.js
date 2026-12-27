@@ -4,17 +4,26 @@
   const SMALLEST = 180;
   const LARGEST = 900;
 
-  // host: { crs, tiles, Mark, badgeRadius, refit, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
+  // host: { crs, tiles, world, Mark, badgeRadius, refit, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
   function create(host, place) {
     const box = document.getElementById('mini');
+    let player = null;
     const map = L.map('mini-map', {
       crs: host.crs, minZoom: 0, maxZoom: 7, zoomSnap: 0.25, wheelPxPerZoomLevel: 120,
       zoomControl: false, attributionControl: false, doubleClickZoom: false, boxZoom: false, keyboard: false, trackResize: false,
     });
-    host.tiles().addTo(map);
+    // Says why there is nothing to see, instead of showing plain grey.
+    const note = document.getElementById('mini-note');
+    let trouble = false;
+    function explain() {
+      const off = following() && !host.world.contains([player.y, player.x]);
+      note.textContent = off ? `No map here. You're in a dungeon or off the surface map.`
+        : trouble ? 'Some of the map didn\'t load. Trying again.' : '';
+      note.hidden = !note.textContent;
+    }
+    host.tiles((value) => { trouble = value; explain(); }).addTo(map);
     const canvas = L.canvas({ padding: 0.4 });
     const layers = new Map(); // entry id -> layer
-    let player = null;
     let radius = 0;
 
     const markRadius = () => Math.round(host.badgeRadius(map.getZoom()) * 0.85);
@@ -70,6 +79,7 @@
 
     function centreOnPlayer() {
       if (following()) map.setView([player.y, player.x], map.getZoom(), { animate: false });
+      explain();
     }
 
     function setFollow(value) {

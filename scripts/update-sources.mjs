@@ -1,7 +1,7 @@
 // Rebuilds data/sources.json, which says where the things in the recipe window are found, dropped or sold.
 // Run with: npm run update-sources  (after npm run update-recipes)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { ask, chunk, query } from './wiki.mjs';
+import { ask, pagesOf } from './wiki.mjs';
 import { plain, templates } from './recipe-parse.mjs';
 import { chance, hintFrom, kindOf, mergeDrops, placesOf } from './source-parse.mjs';
 
@@ -14,22 +14,6 @@ async function table(name, ...columns) {
     rows.push(...bucket);
     if (bucket.length < PART) return rows;
   }
-}
-
-// Page text by the name asked for, following redirects.
-async function pagesOf(names) {
-  const found = new Map();
-  for (const part of chunk(names, 50)) {
-    const q = await query({ prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', titles: part.join('|') });
-    const moved = new Map([...(q.normalized ?? []), ...(q.redirects ?? [])].map((r) => [r.from, r.to]));
-    const texts = new Map(q.pages.map((p) => [p.title, p.revisions?.[0].slots.main.content]));
-    for (const name of part) {
-      let title = name;
-      for (let i = 0; moved.has(title) && i < 5; i++) title = moved.get(title);
-      if (texts.get(title)) found.set(name, { title, text: texts.get(title) });
-    }
-  }
-  return found;
 }
 
 const { recipes } = JSON.parse(readFileSync(new URL('../data/recipes.json', import.meta.url), 'utf8'));

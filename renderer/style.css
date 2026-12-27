@@ -45,6 +45,8 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 .aligning #mini { display: none; }
 #mini-bar { background: var(--ground); border-radius: 6px 6px 0 0; }
 #mini-map { border: 2px solid var(--ground); border-radius: 0 0 6px 6px; }
+#mini-note { position: absolute; z-index: 1000; left: 12%; right: 12%; bottom: 16%; margin: 0; padding: 6px 10px; text-align: center; font-size: 13px; background: var(--ground); border-radius: 4px; pointer-events: none; }
+#mini-note[hidden] { display: none; }
 #mini.round #mini-bar { border-radius: 6px; margin-bottom: 4px; }
 #mini.round #mini-map { flex: none; aspect-ratio: 1; border-radius: 50%; }
 
@@ -65,10 +67,14 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 .player path { fill: #fff; stroke: #14181a; stroke-width: 2; stroke-linejoin: round; }
 
 #panel {
-  position: absolute; z-index: 1000; inset: 16px auto 16px 16px; width: 330px;
+  position: absolute; z-index: 1002; left: 16px; top: 16px; width: 330px; height: min(800px, 82vh);
   display: flex; flex-direction: column; background: var(--ground); border-radius: 8px; overflow: clip;
 }
-.search { padding: 12px 12px 8px; }
+#panel-bar { display: flex; align-items: center; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
+#panel-bar span { flex: 1; font-weight: 600; }
+.folded #panel { width: 220px; height: auto; }
+.folded #panel > :not(#panel-bar), .folded #bar { display: none; }
+.search { padding: 4px 12px 8px; }
 input[type=search] {
   width: 100%; font: inherit; color: var(--ink); background: var(--raised);
   border: 1px solid var(--line); border-radius: 5px; padding: 9px 11px;
@@ -221,6 +227,14 @@ dialog form { text-align: right; margin-top: 16px; }
 .source { display: grid; grid-template-columns: minmax(0, 1fr) 150px 90px 56px; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); min-height: 44px; }
 .source small { display: block; color: var(--dim); font-size: 13px; }
 .sources > .link { padding: 8px 0; }
+
+.bonuses { max-width: 75ch; margin-bottom: 18px; }
+.bonuses dl { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.bonuses dt { color: var(--dim); font-size: 13px; }
+.bonuses dd { margin: 0; font-weight: 600; }
+.bonuses ul { margin: 10px 0 0; padding-left: 18px; }
+.bonuses li { margin: 4px 0; }
+.bonuses small { color: var(--dim); font-size: 13px; }
 
 /* ---- Pinned recipes ---- */
 /* Above the minimap, which is bigger and so can still be reached if they overlap. */
