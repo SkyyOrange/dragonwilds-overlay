@@ -96,6 +96,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
 - The overlay should only appear in the game, not on the desktop or at the main menu (asked 2026-12-25).
+- Open Settings from the menu of the icon near the clock (asked 2026-12-27, with a picture of that menu). Starting the app again with `--settings` does the same.
 - Install the app on the computer and delete the old version, if that costs nothing (asked 2026-12-27). It doesn't.
 - Compare the app's version with the newest one on GitHub and ask "Theres a new version out, want to update?" (asked 2026-12-26).
 - "Always have the overlay open fully in maps first launch", closed with the Hide button or shortcuts, with "an open button or use of shortcut keys to open it back up in top right" (asked 2026-12-26 with a photo of the top bar over the game's map).

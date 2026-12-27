@@ -447,6 +447,31 @@ test('a new version is offered, downloaded, checked and started', async () => {
   await launch();
 });
 
+test('settings open from the icon near the clock, whatever the overlay is doing', async () => {
+  const fromIcon = () => app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--settings']));
+  const opens = async () => {
+    await fromIcon();
+    await page.waitForSelector('#settings[open]');
+    assert.strictEqual((await winState()).visible, true);
+    assert.ok(!(await page.evaluate(() => document.body.classList.contains('locked'))));
+    await page.waitForTimeout(800); // hiding for a moment must not close it again
+    assert.ok(await page.isVisible('#settings'));
+  };
+  await page.evaluate(() => overlay.hide());
+  await opens();
+  await opens(); // already open
+  await page.click('#settings form button');
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  await opens();
+  await page.click('#settings form button');
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
+  await page.waitForSelector('#recipes:not([hidden])');
+  await opens();
+  await page.click('#settings form button');
+  await page.evaluate(() => { if (!$('recipes').hidden) $('recipe-close').click(); });
+});
+
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
   // A second copy with its own profile, while the first holds the shortcuts.
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));

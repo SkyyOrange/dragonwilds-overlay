@@ -10,7 +10,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
    **Hide** or **Alt+M** puts everything away. An **Open** button then stays at the top right of the game's map, and Alt+M opens the overlay again too. Until you do, it stays hidden the next time you open the map. After a restart of the overlay it opens with the map again. **Alt+L** opens the list anywhere in your world.
 
-   The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. To always show it, turn off **Only show while I'm in the game** under Settings.
+   The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. Right-click that icon for **Settings** and **Quit**. To always show it, turn off **Only show while I'm in the game** under Settings.
 
    The first time, it offers to install the optional [game mod](mod/README.md) for you.
 

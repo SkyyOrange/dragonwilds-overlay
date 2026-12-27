@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('overlay', {
   typing: (value) => ipcRenderer.invoke('keys:typing', value),
   pauseKeys: () => ipcRenderer.invoke('keys:pause'),
   setKey: (name, key) => ipcRenderer.invoke('keys:set', name, key),
+  onOpenSettings: (fn) => ipcRenderer.on('open-settings', () => fn()),
   onKey: (fn) => ipcRenderer.on('key', (_e, name) => fn(name)),
   setGameIcons: (icons) => ipcRenderer.invoke('game-icons:set', icons),
   onGameIcons: (fn) => ipcRenderer.on('game-icons', (_e, shown) => fn(shown)),

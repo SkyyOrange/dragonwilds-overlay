@@ -36,7 +36,11 @@ let forced = false; // opened from its icon outside the game
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   // Starting the app again with --recipes opens the recipe window, for people who'd rather use a shortcut icon.
-  app.on('second-instance', (_e, args) => (args?.includes('--recipes') ? toggleRecipes() : open()));
+  app.on('second-instance', (_e, args) => {
+    if (args?.includes('--recipes')) toggleRecipes();
+    else if (args?.includes('--settings')) openSettings();
+    else open();
+  });
   app.whenReady().then(start);
 }
 
@@ -112,6 +116,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide overlay', click: toggle },
     { label: 'Play with overlay', click: toggleLock },
+    { label: 'Settings', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: quit },
   ]));
@@ -371,6 +376,11 @@ function hide() {
 function open() {
   mapWanted = true;
   show();
+}
+
+function openSettings() {
+  open();
+  win.webContents.send('open-settings');
 }
 
 function putAway() {
