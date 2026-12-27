@@ -4,7 +4,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Run `DragonwildsOverlay-0.14.1.exe`. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+1. Download `DragonwildsOverlay-0.15.0.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
 2. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
 3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
 
@@ -20,7 +20,13 @@ An internet connection is needed for the map picture. The marker locations are b
 
 ### Updates
 
-When it starts, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. **Update** downloads it next to the .exe you have, checks that the download is complete, starts it and deletes the old one. Settings are kept. A shortcut to the old .exe has to be made again. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
+When it starts, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. **Update** downloads it, checks that the download is complete, and installs it in place of the old version. Settings and shortcuts are kept. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
+
+Version 0.14.1 and older were a single .exe that wasn't installed. Updating from 0.14.0 or 0.14.1 installs the new version and deletes that .exe. Delete older ones yourself.
+
+### Uninstall
+
+First choose **Remove** under **Settings**, **Game mod**, if you also want the mod out of the game. Then uninstall **Dragonwilds Overlay** in Windows' own settings, under **Apps**. Your overlay settings stay in `%APPDATA%\Dragonwilds Overlay` unless you delete that folder.
 
 ### Two ways to view
 
@@ -67,7 +73,7 @@ Needs Node.js 22 or newer.
 | `npm run update-recipes` | Refresh recipes and item pictures from the wiki after a game update (about 1.5 minutes) |
 | `npm run update-sources` | Refresh where things come from, after `update-recipes` |
 | `npm run update-map` | Rebuild map recognition data if the game's map picture changes |
-| `npm run dist` | Build the Windows .exe into `dist/` |
+| `npm run dist` | Build the Windows installer into `dist/` |
 
 Picking this up, as a person or an AI assistant? Read [HANDOVER.md](HANDOVER.md) first.
 

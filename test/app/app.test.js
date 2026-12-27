@@ -399,16 +399,17 @@ test('the game mod is updated at the start, and can be removed and installed', a
 });
 
 test('a new version is offered, downloaded, checked and started', async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
-  const self = path.join(folder, 'DragonwildsOverlay-0.1.0.exe');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-')) + path.sep + 'DragonwildsOverlay-update';
   const file = path.join(folder, 'DragonwildsOverlay-99.0.0.exe');
   // GitHub and Windows, replaced by what this test says.
-  await app.evaluate(({ net, app: a }, me) => {
+  await app.evaluate(({ net, app: a }, temp) => {
     const { createHash } = process.mainModule.require('node:crypto');
     const child = process.mainModule.require('node:child_process');
     const { EventEmitter } = process.mainModule.require('node:events');
     const exe = Buffer.from('the new version');
-    process.env.PORTABLE_EXECUTABLE_FILE = me;
+    Object.defineProperty(a, 'isPackaged', { value: true, configurable: true });
+    const { getPath } = a;
+    a.getPath = (name) => (name === 'temp' ? temp : getPath.call(a, name));
     globalThis.damage = true;
     net.fetch = async (url) => {
       if (!url.startsWith('https://api.github.com/')) return new Response(exe);
@@ -423,7 +424,7 @@ test('a new version is offered, downloaded, checked and started', async () => {
     };
     const quit = a.quit.bind(a);
     a.quit = () => { globalThis.quitted = true; a.quit = quit; };
-  }, self);
+  }, path.dirname(folder));
   const says = (text) => page.waitForFunction((t) => $('update-state').textContent.includes(t), text);
   await page.click('#open-settings');
   await page.click('#update-check');
@@ -439,7 +440,7 @@ test('a new version is offered, downloaded, checked and started', async () => {
   await page.evaluate(() => overlay.updateAction('check'));
   await page.click('#update-install');
   for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.quitted)); i++) await page.waitForTimeout(100);
-  assert.deepStrictEqual(await app.evaluate(() => globalThis.started), [file, [`--replaces=${self}`]]);
+  assert.deepStrictEqual(await app.evaluate(() => globalThis.started), [file, ['--updated']]);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), 'the new version');
   // This app stays for the other tests.
   await app.close();

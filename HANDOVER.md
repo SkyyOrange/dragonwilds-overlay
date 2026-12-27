@@ -8,13 +8,14 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.14.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.15.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **Play with overlay** (Alt+L): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
+- **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
 - **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or choosing Play with overlay on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
@@ -40,7 +41,8 @@ README.md covers how to run, test and build it.
 | `mod/DragonwildsOverlay/Scripts/main.lua` | The mod. Writes one line, `x y z yaw count play|menu end`, to `%LOCALAPPDATA%\DragonwildsOverlay\position.txt` |
 | `src/presence.js` | Asks Windows which program is in front (with the `koffi` package) and combines that with the mod's report. `watchGame` in `src/main.js` hides and restores the overlay |
 | `src/modinstall.js`, `src/unzip.js` | Find the game, compare the mod's version, install and remove it. `LOADER` pins one UE4SS file by its SHA-256. **Raise `-- Version` in `main.lua` with every change to the mod**, or nobody gets it |
-| `src/update.js` | Finds, downloads and starts a newer version. The .exe can't replace itself while it runs, so the new one is saved beside it and called with `--replaces=<old .exe>`, which it deletes. The download must match the SHA-256 that GitHub gives for it |
+| `src/update.js`, `build/installer.nsh` | Finds and downloads a newer version and starts its installer, which replaces the installed one and opens it. The download must match the SHA-256 that GitHub gives for it. A 0.14.x single .exe starts the installer with `--replaces=<itself>`. The installer writes that down in `started-as.txt` and the new app deletes the old .exe and the download |
+| `test/install.ps1` | On GitHub's Windows computers only: installs over a running 0.14.1, updates, checks the clean-up and shortcuts, and uninstalls |
 | `src/gamemap.js` | Writes the chosen markers for the mod (`icons.txt`, `icons\*.png`) and reads its answer (`icons-shown.txt`). The overlay hides its own markers only after an `ok` for the current list while the mod is running |
 | `renderer/recipes.js` | The recipe window |
 | `data/recipes.json`, `data/items.png` | Recipes and item pictures. Generated by `scripts/update-recipes.mjs` with `scripts/recipe-parse.mjs` |
@@ -94,6 +96,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Markers show a small picture of what they are, such as iron ore for an iron node. Gathered things use the item you get, mobs use their portrait, quests use the game's quest symbols.
 
 - The overlay should only appear in the game, not on the desktop or at the main menu (asked 2026-12-25).
+- Install the app on the computer and delete the old version, if that costs nothing (asked 2026-12-27). It doesn't.
 - Compare the app's version with the newest one on GitHub and ask "Theres a new version out, want to update?" (asked 2026-12-26).
 - "Always have the overlay open fully in maps first launch", closed with the Hide button or shortcuts, with "an open button or use of shortcut keys to open it back up in top right" (asked 2026-12-26 with a photo of the top bar over the game's map).
 - Check whether the mod is installed, and install it automatically for people who don't know how (asked 2026-12-26).
@@ -122,6 +125,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - "Only time for it to pop up" is taken to mean that the minimap doesn't show in the full overlay except in Settings. It still shows while playing.
 - A taken shortcut is moved to Ctrl+Alt, Alt+Shift or Ctrl+Shift with the same key, saved, and mentioned in the list and the tray message (`replaceTakenKeys` in `src/main.js`).
 - The owner's leftover `dwmapi.dll` is assumed to be UE4SS's own, from deleting only the `ue4ss` folder. The file itself hasn't been seen.
+- The owner asked for the old version to be deleted after updating to 0.14.1, which should already have done that. Why it stayed isn't known. It may have been an even older .exe, or a renamed one, which are left alone on purpose.
+- The single .exe is no longer offered, so there is only one thing to download.
 - Update checks happen only at the start, because a question in the middle of play would be in the way.
 - The SHA-256 check catches damaged downloads. It can't protect against someone who gets into the GitHub account, and nothing is signed.
 - "In maps" is taken to mean the game's map screen, not normal play or the main menu. Closing the map also closes an overlay that was opened on it. **On game map** is now the view for new installs, because our own map would cover the game's one when it opens. Saved choices are kept.
@@ -149,11 +154,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Following only knows the surface map. The Dowdun Underground map isn't recognised.
 - Setting the window's content protection keeps the overlay out of its own screen capture, and so out of the owner's screenshots and recordings.
 - There is one surface layer. Underground and vault markers are not separated.
-- The .exe is unsigned and uses the default Electron icon.
+- The .exe is unsigned. Its icon is `build/icon.png`, a larger drawing of the tray icon.
 
 ## Suggested next step
 
-The repository has been public since 2026-12-26, and v0.14.1 is its first release. The assistant checked that the release page, the download and its SHA-256, and the app's own update code work with it. The owner decided to go public without contacting Jagex, because the app won't make money (see Confirmed facts for the policy). The app has no GitHub key and must never contain one, so updates stop being found if the repository goes private again. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. Nobody has yet seen the .exe update itself for real. Starting 0.14.0 should offer 0.14.1.
+The repository has been public since 2026-12-26, and v0.14.1 is its first release. The assistant checked that the release page, the download and its SHA-256, and the app's own update code work with it. The owner decided to go public without contacting Jagex, because the app won't make money (see Confirmed facts for the policy). The app has no GitHub key and must never contain one, so updates stop being found if the repository goes private again. For a separate public repository instead, change `REPO` in `src/update.js` and the `release` job. The owner updated from 0.14.0 to 0.14.1 for real on 2026-12-27: "The update works!"
 
 Everything here is now readable by anyone, so keep personal details out of code, notes, commits and pull requests. The owner merges, or tells the assistant to. Merging a higher version number sends it to everyone who uses the app, so test first.
 

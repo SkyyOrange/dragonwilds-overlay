@@ -27,20 +27,9 @@ jobs:
           APP_EXE: dist/win-unpacked/Dragonwilds Overlay.exe
           SHOTS: shots
         run: mkdir -p shots && npm run test:app
-      - name: Test that the single .exe takes over from an older one
+      - name: Test installing over the last single .exe, updating and uninstalling
         shell: pwsh
-        run: |
-          $folder = New-Item -ItemType Directory "$env:RUNNER_TEMP\with space"
-          $new = Copy-Item dist/DragonwildsOverlay-*.exe $folder -PassThru
-          $old = "$folder\DragonwildsOverlay-0.0.1.exe"
-          Set-Content $old 'old version'
-          Start-Process $new.FullName -ArgumentList "`"--replaces=$old`""
-          for ($i = 0; $i -lt 90 -and (Test-Path $old); $i++) { Start-Sleep 1 }
-          Get-Process 'Dragonwilds Overlay' -ErrorAction SilentlyContinue | Stop-Process -Force
-          if (Test-Path $old) { throw 'The old version is still there' }
-          if (-not (Test-Path $new.FullName)) { throw 'The new version is gone' }
-          "The old version was removed after $i seconds"
-          exit 0
+        run: ./test/install.ps1
       - uses: actions/upload-artifact@v5
         if: always()
         with:

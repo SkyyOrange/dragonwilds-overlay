@@ -50,8 +50,7 @@ function start() {
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   replaceTakenKeys();
-  const old = update.replaced(process.argv, process.env.PORTABLE_EXECUTABLE_FILE, app.getVersion());
-  if (old) update.removeOld(old);
+  if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
   checkMod().finally(() => { if (settings.updates) checkUpdate(); });
   if (away) globalShortcut.unregisterAll();
@@ -187,6 +186,7 @@ async function installMod() {
 // ---- New versions ------------------------------------------------------------
 let updateState = {}; // text, and version if there is a newer one, and busy
 let found = null; // the newer version, from update.js
+const downloads = () => path.join(app.getPath('temp'), 'DragonwildsOverlay-update');
 
 function setUpdate(change) {
   updateState = { ...updateState, ...change };
@@ -223,9 +223,8 @@ async function offerUpdate() {
 
 async function installUpdate() {
   if (!found || updateState.busy) return;
-  const self = process.env.PORTABLE_EXECUTABLE_FILE;
-  // Started from its source code, there's no .exe to replace.
-  if (!self) { shell.openExternal(update.PAGE); return; }
+  // Started from its source code, there's nothing installed to replace.
+  if (!app.isPackaged) { shell.openExternal(update.PAGE); return; }
   const say = (part) => {
     const text = `Downloading version ${found.version}: ${Math.floor(part * 100)}%`;
     if (text === updateState.text) return;
@@ -234,10 +233,10 @@ async function installUpdate() {
   };
   say(0);
   try {
-    const file = await update.download(net.fetch, found, path.dirname(self), say);
+    const file = await update.download(net.fetch, found, downloads(), say);
     // Let the new one be the only one running.
     app.releaseSingleInstanceLock();
-    await update.start(file, self);
+    await update.start(file);
     quit();
   } catch (e) {
     console.error('Not updated:', e.message);
