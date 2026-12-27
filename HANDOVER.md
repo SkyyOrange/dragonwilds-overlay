@@ -175,8 +175,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 - **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).
 - **That lost mouse moves are what the owner ran into is an inference**, from the log and because Alt+L cures it. The hook being dropped was not seen happening, also not when the app was kept busy on purpose.
+- The owner tried 0.17.2 in the real game on 2026-12-27: "Works great now". They didn't say whether the minimap has vanished since. Starting minimized again after the game itself is restarted has no test.
 - The title was tried with a real mouse over a stand-in for the game, not the game itself (`test/app/mouse.test.js`, Windows only). If the game draws its own pointer and hides Windows' one, only the mod's word counts, as before.
-- **0.17.0's panel has not been tried in the real game**, in particular clicking its title while minimized, with and without the mod. Tests use a stand-in for the map and made-up reports from the mod. Starting minimized again after the game itself is restarted has no test.
 - **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.
 - **0.16.0's dungeon note has not been tried in a real dungeon.** Tests use made-up positions outside the map. A dungeon whose coordinates fall inside the surface map's square would still show sea without a note.
 
