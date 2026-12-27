@@ -73,7 +73,7 @@ button.quiet[aria-pressed=true] { color: var(--gold); border-color: transparent;
 #panel-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 14px; cursor: move; user-select: none; touch-action: none; }
 #panel-bar span { flex: 1; font-weight: 600; }
 /* Minimized: only the title and its buttons, over the game. */
-:is(.locked, .peek) #panel { height: auto; }
+:is(.locked, .peek) #panel { height: auto; z-index: 1105; } /* above the recipe window, which could cover it */
 :is(.locked, .peek) #panel > :not(#panel-bar) { display: none; }
 #view { display: flex; gap: 8px; padding: 2px 12px 8px; }
 .switch { flex: 1; display: flex; }
