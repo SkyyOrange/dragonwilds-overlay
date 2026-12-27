@@ -25,13 +25,20 @@ async function launch() {
   page.on('pageerror', (e) => { throw e; });
   page.on('console', (m) => { if (m.type() === 'error') console.log('app:', m.text()); });
   await page.waitForSelector('body[data-ready]');
+  // It starts minimized, and most tests need the list.
+  await page.waitForSelector('body.locked');
+  assert.ok(await page.isVisible('#panel-bar') && !(await page.isVisible('#search')));
+  await expand();
+}
+async function expand(a = app, w = page) {
+  await a.evaluate(({ app: x }) => x.emit('second-instance'));
+  await w.waitForSelector('body:not(.locked)');
 }
 const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const winState = () => app.evaluate(({ BrowserWindow }) => {
   const w = BrowserWindow.getAllWindows()[0];
   return { visible: w.isVisible(), top: w.isAlwaysOnTop() };
 });
-const pressShortcutHandler = (n) => page.evaluate((i) => (i ? overlay.lock() : overlay.hide()), n);
 
 test.before(launch);
 test.after(() => app?.close());
@@ -73,7 +80,7 @@ test('ticking something far down the list leaves the panel whole', async () => {
   await page.fill('#search', '');
   await page.click('#tabs button:has-text("Resources")');
   await page.evaluate(() => { $('list').scrollTop = 1e6; });
-  const at = () => page.evaluate(() => [$('panel').scrollTop, $('list').scrollTop, document.scrollingElement.scrollTop, Math.round($('panel').getBoundingClientRect().bottom - $('quit').closest('footer').getBoundingClientRect().bottom)]);
+  const at = () => page.evaluate(() => [$('panel').scrollTop, $('list').scrollTop, document.scrollingElement.scrollTop, Math.round($('panel').getBoundingClientRect().bottom - $('open-settings').closest('footer').getBoundingClientRect().bottom)]);
   const before = await at();
   const row = page.locator('.row', { hasText: 'Textile Salvage' });
   for (let i = 0; i < 2; i++) { // on and off again
@@ -146,24 +153,15 @@ test('lining up puts markers where the player clicked', async () => {
   await shot('on-game-map');
 });
 
-test('click through hides the controls, and hiding hides the window', async () => {
-  await pressShortcutHandler(1);
-  await page.waitForSelector('body.locked');
-  assert.ok(!(await page.isVisible('#panel')));
-  assert.strictEqual((await winState()).visible, true);
-  await pressShortcutHandler(0);
-  assert.strictEqual((await winState()).visible, false);
-});
-
-test('the list can be moved and minimized, and closing it off the game\'s map keeps the minimap', async () => {
-  await app.evaluate(({ app: a }) => a.emit('second-instance'));
-  await page.waitForSelector('body:not(.locked)');
+test('the panel is always there, and can only be moved and minimized', async () => {
   const box = () => page.locator('#panel').boundingBox();
   const drag = async (dx, dy) => {
     const b = await page.locator('#panel-bar').boundingBox();
     await page.mouse.move(b.x + 30, b.y + 10);
     await page.mouse.down();
-    await page.mouse.move(b.x + 30 + dx, b.y + 10 + dy, { steps: 4 });
+    // Letting go outside the window wouldn't count.
+    const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]);
+    await page.mouse.move(Math.min(Math.max(b.x + 30 + dx, 1), w - 1), Math.min(Math.max(b.y + 10 + dy, 1), h - 1), { steps: 4 });
     await page.mouse.up();
   };
   const start = await box();
@@ -171,29 +169,51 @@ test('the list can be moved and minimized, and closing it off the game\'s map ke
   const moved = await box();
   assert.deepStrictEqual([moved.x, moved.y, moved.height], [start.x + 200, start.y + 40, start.height]);
   await page.click('#panel-fold');
+  await page.waitForSelector('body.locked');
+  assert.strictEqual((await winState()).visible, true);
   assert.ok((await box()).height < 60);
-  assert.ok(!(await page.isVisible('#search')) && !(await page.isVisible('#bar')));
+  assert.strictEqual(await page.textContent('#panel-fold'), 'Expand');
+  assert.ok(!(await page.isVisible('#search')) && !(await page.isVisible('#view')));
+  // Minimized, its buttons still work: the minimap's switch, and recipes on their own.
+  const before = await page.isVisible('#mini');
+  await page.click('#mini-toggle');
+  assert.strictEqual(await page.isVisible('#mini'), !before);
+  await page.click('#mini-toggle');
   await shot('minimized');
+  await page.click('#recipes-toggle');
+  await page.waitForSelector('body.peek');
+  assert.ok(await page.isVisible('#recipes') && await page.isVisible('#panel-bar') && !(await page.isVisible('#search')));
+  await page.click('#recipes-toggle');
+  await page.waitForSelector('body.locked:not(.peek)');
+  assert.ok(!(await page.isVisible('#recipes')));
+  // It takes the mouse on its title only, and not while the game uses the mouse to look around.
+  const deaf = async (x, y) => page.evaluate(([a, b]) => { checkMouse(a, b); return through; }, [x, y]);
+  const b = await box();
+  const on = [b.x + 20, b.y + 10];
+  assert.deepStrictEqual([await deaf(...on), await deaf(b.x + 20, b.y + 400)], [false, true]);
+  await page.evaluate(() => { playing = true; inMenu = false; });
+  assert.strictEqual(await deaf(...on), true);
+  await page.evaluate(() => { inMenu = true; });
+  assert.strictEqual(await deaf(...on), false);
+  await page.evaluate(() => { playing = false; inMenu = false; });
   // At the bottom of the screen, expanding makes room, and minimizing goes back.
   await drag(0, 5000);
   const low = await box();
   await page.click('#panel-fold');
+  await page.waitForSelector('body:not(.locked)');
   const [open, high] = [await box(), await page.evaluate(() => innerHeight)];
   assert.ok(open.height === start.height && open.y + open.height <= high, JSON.stringify(open));
-  assert.ok(await page.isVisible('#search') && await page.isVisible('#bar'));
-  await page.click('#panel-fold');
+  assert.ok(await page.isVisible('#search') && await page.isVisible('#view'));
+  // Nothing hides it: Esc and closing the window minimize.
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('body.locked');
   assert.strictEqual((await box()).y, low.y);
-  await page.waitForTimeout(200);
-  assert.strictEqual((await page.evaluate(() => overlay.getSettings())).panel.min, true);
-  await page.click('#panel-fold');
+  await expand();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await page.waitForSelector('body.locked');
+  assert.strictEqual((await winState()).visible, true);
+  await expand();
   await drag(-5000, -5000);
-  await page.evaluate(() => { mini.setOn(true); });
-  assert.strictEqual((await page.textContent('#hide')).trim(), 'Close Alt+L');
-  await page.click('#hide');
-  await page.waitForSelector('body.locked:not(.tucked)');
-  assert.ok(await page.isVisible('#mini'));
-  await app.evaluate(({ app: a }) => a.emit('second-instance'));
-  await page.waitForSelector('body:not(.locked)');
 });
 
 test('choices survive a restart', async () => {
@@ -453,6 +473,7 @@ test('the game mod is updated at the start, and can be removed and installed', a
     const says = (text) => w.waitForFunction((t) => document.getElementById('mod-state').textContent.includes(t), text, { timeout: 60000 });
     await says('updated');
     assert.match(fs.readFileSync(mod, 'utf8'), /^-- Version \d+/);
+    await expand(second, w);
     await w.click('#open-settings');
     await w.click('#mod-remove');
     await says('Not installed');
@@ -527,7 +548,7 @@ test('settings open from the icon near the clock, whatever the overlay is doing'
     await page.waitForTimeout(800); // hiding for a moment must not close it again
     assert.ok(await page.isVisible('#settings'));
   };
-  await page.evaluate(() => overlay.hide());
+  await page.evaluate(() => overlay.lock());
   await opens();
   await opens(); // already open
   await page.click('#settings form button');
@@ -554,6 +575,7 @@ test('shortcuts another program has are swapped for free ones, without an error'
     assert.match(await w.textContent('#key-notice'), /Another program uses Alt\+R, so Recipes is now Ctrl\+Alt\+R\./);
     assert.strictEqual((await w.evaluate(() => overlay.getSettings())).recipesKey, 'Ctrl+Alt+R');
     assert.ok(await second.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Ctrl+Alt+R')));
+    await expand(second, w);
     await w.click('#key-notice button');
     assert.ok(!(await w.isVisible('#key-notice')));
   } finally { await second.close(); }
@@ -634,7 +656,8 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
   await page.waitForSelector('body.peek');
   assert.ok(await page.isVisible('#recipes'));
-  for (const id of ['#panel', '#bar', '#map']) assert.ok(!(await page.isVisible(id)), id);
+  for (const id of ['#search', '#map']) assert.ok(!(await page.isVisible(id)), id);
+  assert.ok(await page.isVisible('#panel-bar'));
   // From there, Map opens our own map at the place, and Done goes back to the game's.
   await page.evaluate(() => setMode('game'));
   await page.fill('#recipe-search', 'ascension shard (power level 5)');
@@ -709,12 +732,12 @@ test('only appears while the player is in the game', async () => {
     return seen;
   });
   if (process.platform === 'win32') assert.match(real.program, /\.exe$/i);
-  const see = (front, open = true) => app.evaluate((_e, s) => { globalThis.seen = s; }, { known: true, program: '', front, open, sameScreen: true, area: null });
+  const see = (front, open = true) => app.evaluate((_e, s) => { globalThis.seen = s; }, { known: true, program: '', front, open, running: open, sameScreen: true, area: null });
   const until = async (want) => {
     for (let i = 0; i < 60 && (await winState()).visible !== want; i++) await page.waitForTimeout(100);
     assert.strictEqual((await winState()).visible, want);
   };
-  const keys = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+M'));
+  const keys = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+L'));
   const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
   let n = 5000;
   let where = '60000.0 90000.0';
@@ -853,7 +876,7 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   const free = await page.evaluate(() => {
     for (let y = innerHeight - 20; y > 0; y -= 20) {
       for (let x = 360; x < innerWidth; x += 20) {
-        if (!document.elementFromPoint(x, y)?.closest('#panel, #bar, #mini, #hint')) return [x, y];
+        if (!document.elementFromPoint(x, y)?.closest('#panel, #mini, #hint')) return [x, y];
       }
     }
     return null;
@@ -945,7 +968,7 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
   await page.waitForSelector('body:not(.locked)');
 });
 
-test('opens and closes with the game\'s map, and once hidden leaves a button there', async () => {
+test('stays minimized or expanded on the game\'s map as the player left it, and minimizes with the map', async () => {
   await page.evaluate(() => overlay.setSettings({ mode: 'game', follow: true }));
   await page.waitForTimeout(500);
   await app.close();
@@ -953,94 +976,90 @@ test('opens and closes with the game\'s map, and once hidden leaves a button the
   await openFakeGame();
   const js = (code) => app.evaluate((_e, c) => globalThis.fake.webContents.executeJavaScript(c), code);
   const openMap = () => js('place(0.6, -700, -1500)');
-  const seenNow = async () => ({ panel: await page.isVisible('#panel'), button: await page.isVisible('#reopen') });
+  const search = () => page.isVisible('#search');
+  const title = () => page.isVisible('#panel-bar');
   const focused = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake).isFocused());
   await js('close_()');
   await page.waitForSelector('body:not(.on-map)');
   await page.evaluate(() => overlay.lock());
   await page.waitForSelector('body.locked');
-  assert.deepStrictEqual(await seenNow(), { panel: false, button: false });
-  // The first map after the start brings the whole overlay, without taking the keyboard from the game.
-  await openMap();
-  await page.waitForSelector('body.on-map:not(.locked)', { timeout: 20000 });
-  assert.deepStrictEqual(await seenNow(), { panel: true, button: false });
-  assert.strictEqual(await focused(), false);
-  await shot('map-open');
-  await js('close_()');
-  await page.waitForSelector('body.locked:not(.on-map):not(.tucked)');
-  // Hidden on the map: only the button is left, there and the next time.
-  await openMap();
-  await page.waitForSelector('body.on-map:not(.locked)', { timeout: 20000 });
-  await page.click('#hide');
-  await page.waitForSelector('body.tucked');
-  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
-  assert.ok(!(await page.isVisible('#map')));
-  await page.waitForTimeout(1000);
-  await shot('map-hidden');
-  await js('close_()');
-  await page.waitForSelector('body.tucked:not(.on-map)');
-  assert.deepStrictEqual(await seenNow(), { panel: false, button: false });
+  // Never expanded on the map, so it stays minimized there, with the markers.
   await openMap();
   await page.waitForSelector('body.on-map', { timeout: 20000 });
   await page.waitForTimeout(500);
-  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
-  // The mouse is the game's, except on the button.
+  assert.ok(await title() && !(await search()) && await page.isVisible('#map'));
+  await shot('map-minimized');
   await app.evaluate(({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows().find((x) => x !== globalThis.fake);
     const set = w.setIgnoreMouseEvents.bind(w);
     w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring = v; set(v, o); };
   });
-  const box = await page.locator('#reopen').boundingBox();
+  // The mouse is the game's, except on the title. Expanding doesn't take the keyboard from the game.
+  const box = await page.locator('#panel-fold').boundingBox();
   await page.mouse.move(box.x + 10, box.y + 10);
   await page.waitForFunction(() => through === false);
   assert.strictEqual(await app.evaluate(() => globalThis.ignoring), false);
-  await page.mouse.move(box.x - 200, box.y + 300);
+  await page.mouse.move(box.x + 300, box.y + 300);
   await page.waitForFunction(() => through === true);
   assert.strictEqual(await app.evaluate(() => globalThis.ignoring), true);
-  await page.click('#reopen');
+  await page.click('#panel-fold');
   await page.waitForSelector('body:not(.locked)');
-  assert.deepStrictEqual(await seenNow(), { panel: true, button: false });
+  assert.ok(await search());
+  assert.strictEqual(await focused(), false);
+  await shot('map-open');
+  // It would be in the way of playing, so it's minimized with the map, and comes back as it was left there.
+  await js('close_()');
+  await page.waitForSelector('body.locked:not(.on-map)');
+  assert.ok(await title() && !(await search()));
+  await openMap();
+  await page.waitForSelector('body.on-map:not(.locked)', { timeout: 20000 });
+  assert.strictEqual(await focused(), false);
+  await page.click('#panel-fold');
+  await page.waitForSelector('body.locked.on-map');
+  await js('close_()');
+  await page.waitForSelector('body:not(.on-map)');
+  await openMap();
+  await page.waitForSelector('body.on-map', { timeout: 20000 });
+  await page.waitForTimeout(500);
+  assert.ok(!(await search()));
   // Clicking fast: the mouse moves on before the answer to the last click is back.
   const agree = async () => {
     await page.waitForTimeout(300);
     assert.strictEqual(await app.evaluate(() => globalThis.ignoring), await page.evaluate(() => through), 'both sides know who has the mouse');
   };
   for (let i = 0; i < 6; i++) {
-    await page.evaluate((hide) => {
+    await page.evaluate(() => {
       setThrough(false); // on the button
-      $(hide ? 'hide' : 'reopen').click();
+      $('panel-fold').click();
       setThrough(true); // and off it
-    }, i % 2 === 0);
-    await page.waitForSelector(i % 2 ? 'body:not(.locked)' : 'body.tucked');
+    });
+    await page.waitForSelector(i % 2 ? 'body.locked' : 'body:not(.locked)');
     await agree();
   }
-  // With the mouse kept still, Open is where Hide was and takes the next click. On a small screen the bar has
-  // two lines, so Hide is somewhere else and the mouse belongs to the game.
+  // With the mouse kept still, the same button takes the next click.
   // The test computer's own pointer is elsewhere and would join in, so every look at the mouse finds it here.
-  const hideBox = await page.locator('#hide').boundingBox();
-  const still = [hideBox.x + hideBox.width / 2, hideBox.y + hideBox.height / 2];
-  const same = still[0] > box.x && still[0] < box.x + box.width && still[1] > box.y && still[1] < box.y + box.height;
-  if ((await page.evaluate(() => innerWidth)) >= 1900) assert.ok(same);
+  const still = [box.x + box.width / 2, box.y + box.height / 2];
   await page.evaluate(([x, y]) => { const real = checkMouse; window.putBack = () => { checkMouse = real; }; checkMouse = () => real(x, y); mouseAt = [x, y]; }, still);
   await page.mouse.click(...still);
-  await page.waitForSelector('body.tucked');
-  await agree();
-  assert.strictEqual(await page.evaluate(() => through), !same);
-  if (same) await page.mouse.click(...still);
-  else await page.evaluate(() => $('reopen').click());
   await page.waitForSelector('body:not(.locked)');
   await agree();
+  await page.mouse.click(...still);
+  await page.waitForSelector('body.locked');
+  await agree();
+  assert.strictEqual(await page.evaluate(() => through), false);
   await page.evaluate(() => putBack());
-  // The shortcut does the same as the two buttons.
+  // The shortcut does the same as the button.
   await app.evaluate(({ globalShortcut }) => {
     const real = globalShortcut.register.bind(globalShortcut);
     globalThis.pressed = {};
     globalShortcut.register = (key, fn) => { globalThis.pressed[key] = fn; return real(key, fn); };
   });
-  const key = await page.evaluate(async () => { await overlay.setKey('miniKey', settings.miniKey); return settings.toggleKey; });
+  const key = await page.evaluate(async () => { await overlay.setKey('miniKey', settings.miniKey); return settings.lockKey; });
   const press = () => app.evaluate((_e, k) => globalThis.pressed[k](), key);
   await press();
-  await page.waitForSelector('body.tucked');
+  await page.waitForSelector('body:not(.locked)');
+  await press();
+  await page.waitForSelector('body.locked');
   await press();
   await page.waitForSelector('body:not(.locked)');
   // Changing to the other view and back finds a map that hasn't moved. Elsewhere our own map would be in the picture.
@@ -1050,13 +1069,6 @@ test('opens and closes with the game\'s map, and once hidden leaves a button the
     await page.click('#mode-game');
     await page.waitForSelector('body.tracking', { timeout: 5000 });
   }
-  // The other shortcut keeps the markers and offers the button as well.
-  await page.evaluate(() => overlay.lock());
-  await page.waitForSelector('body.locked:not(.tucked)');
-  assert.deepStrictEqual(await seenNow(), { panel: false, button: true });
-  assert.ok(await page.isVisible('#map'));
-  await press();
-  await page.waitForSelector('body:not(.locked)');
   // With the mod, the end of the game's menu closes it at once, before the picture is gone.
   const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
   let n = 9000;

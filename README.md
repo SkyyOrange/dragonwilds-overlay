@@ -4,13 +4,17 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
 ## Use it
 
-1. Download `DragonwildsOverlay-0.16.0.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
+1. Download `DragonwildsOverlay-0.17.0.exe` from the [newest release](https://github.com/SkyyOrange/dragonwilds-overlay/releases/latest) and run it. It isn't signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**. It installs for your Windows account only, needs no administrator password, and opens by itself. Later, start **Dragonwilds Overlay** from the desktop or the Start menu.
 2. With more than one monitor, the overlay stays on the one the game is on. Set the game to **borderless** or **windowed** mode. Overlays can't draw over exclusive fullscreen.
-3. Load your world. The minimap appears. Open the game's map, and the full overlay opens with it. It closes again with the map.
+3. Load your world. The minimap appears, and at the top left a small bar called **Find on map**. That is the whole panel, minimized. It is always there while you play.
 
-   Drag the title of the list to move it. **Minimize** leaves only that title, and **Expand** brings the rest back. Both are remembered.
+   - **Expand**, or **Alt+L**, opens the list. **Minimize**, Alt+L or Esc makes it small again. It can't be closed.
+   - **Recipes** opens the recipe window and **Minimap** turns the minimap on or off, also while it's minimized.
+   - Drag its title to move it. It remembers the place.
 
-   On the map, **Hide** or **Alt+M** puts everything away. An **Open** button then stays at the top right of the game's map, and Alt+M opens the overlay again too. Until you do, it stays hidden the next time you open the map. After a restart of the overlay it opens with the map again. **Alt+L** opens and closes the list anywhere in your world, and closing it there leaves the minimap.
+   It starts minimized each time you start the game. If you leave it expanded on the game's map, it's minimized when you close the map, so it isn't in the way, and expanded again the next time you open the map.
+
+   Minimized, only the bar takes clicks. Everything else goes to the game. With the [mod](mod/README.md), the bar lets clicks through too while you're walking or fighting, so use it on the map, in a menu, or with the shortcuts.
 
    The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. Right-click that icon for **Settings** and **Quit**. To always show it, turn off **Only show while I'm in the game** under Settings.
 
@@ -35,15 +39,15 @@ First choose **Remove** under **Settings**, **Game mod**, if you also want the m
 - **Overlay map** shows a full map of Ashenfall over the game.
 - **On game map** puts the markers on the game's own map. Open the map in the game. The markers appear on it, follow as you drag and zoom, and disappear when you close it. You can leave the list open: the mouse works on the list when it's over it, and on the game everywhere else.
 
-If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps. The overlay then no longer opens with the game's map.
+If following doesn't work, turn off **Markers follow the game's map** under Settings and use **Line up** to place the markers by clicking two places on both maps. The panel then no longer expands and minimizes with the game's map.
 
 Windows leaves the overlay out of screenshots and recordings, because the overlay hides itself from screen capture so it doesn't see its own markers.
 
-**Alt+L** keeps the overlay up while you play, and all clicks and keys go to the game. **Overlay map** leaves only the minimap. **On game map** leaves the minimap and the markers. Press Alt+L again for the full overlay. 
+Minimized, **Overlay map** leaves only the bar and the minimap. **On game map** leaves the markers too.
 
 ### Minimap
 
-The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L): the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the full overlay open it only shows there. **Minimap** in the top bar turns it on or off for playing. It hides itself while the game's own map is found on screen.
+The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L): the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the list expanded it only shows there. **Minimap** at the top of the panel turns it on or off for playing. It hides itself while the game's own map is found on screen.
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
@@ -51,7 +55,7 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 ### Recipes
 
-**Recipes** in the top bar, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
+**Recipes** at the top of the panel, or **Alt+R** at any time, opens a searchable list of about 1,750 recipes. While you play, Alt+R opens only that window, and pressing it again or Esc closes it. Search by name or by ingredient. Select something to see where it's made and what it needs, and select an ingredient to see how to get it and what else uses it.
 
 **Bonuses** says what a thing does for you, when the wiki knows: health, hunger and thirst from food and drinks, perks and how long they last, damage, block and defence, special effects and attacks, what each extra piece of an armour set adds, and Prayer XP.
 
@@ -61,7 +65,7 @@ Each item also shows where it comes from: what to gather it from, which mobs dro
 
 ### Shortcuts
 
-Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. If another program already uses one when the overlay starts, it switches to a free one and tells you. AMD's and NVIDIA's own overlays both use Alt+R, for example. A key used alone stops working in the game while you play. The shortcuts are show or hide, open or close the list, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first two.
+Every shortcut can be changed under Settings to any key, alone or with Ctrl, Alt or Shift. If another program already uses one when the overlay starts, it switches to a free one and tells you. AMD's and NVIDIA's own overlays both use Alt+R, for example. A key used alone stops working in the game while you play. The shortcuts are expand or minimize, switch between the two maps, and the minimap's on or off, follow and zoom, recipes, and pinned recipes. While choosing one, Backspace turns it off, except for the first one.
 
 ## Develop
 

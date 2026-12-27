@@ -8,26 +8,27 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.16.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.17.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
-- **Playing** (called `locked` in the code, Alt+L or closing the game's map): the overlay stays up while all input goes to the game. Our own big map is hidden and the minimap stays.
-- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the full overlay open it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
+- **One panel, always on screen** (0.17.0, `#panel`, `setUpPanel` in `renderer/app.js`). It holds the list, the view switch, opacity and line-up, and its title has **Recipes**, **Minimap** and **Expand/Minimize**. It can be moved by the title and minimized to it, never hidden or closed. Alt+L does the same as the button, and Esc or closing the window minimizes. There is no Alt+M, Hide, Open or top bar any more. Quit is only in the tray icon's menu.
+- **Minimized** (called `locked` in the code): the game gets all keys and all clicks, except on the panel's title. Our own big map is hidden and the minimap stays. When the mod says the player is in normal play, with no menu open, the title lets clicks through too (`checkMouse`), because the game then uses the mouse to look around.
+- **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
+- **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
-- **Opens with the game's map** (0.13.0). `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view, and `matchMap` opens the full overlay without taking the keyboard, and goes back to playing when the map closes. Hiding it, or pressing Alt+L on the map, turns that off (`mapWanted`) until it's opened again or the app restarts. Hidden means `tucked`: the window stays up, click-through, with only the **Open** button on the game's map, so the screen is still watched. With **Markers follow the game's map** off, none of this happens and hiding closes the window. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
+- **Goes along with the game's map.** `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view. `matchMap` minimizes an expanded panel when the map closes. If it was left expanded there (`mapWanted`), it expands again with the map, without taking the keyboard. With **Markers follow the game's map** off, none of this happens. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
 - **Stays on the game's screen** (0.16.0, `gameDisplay` and `moveToGame` in `src/main.js`): Windows says where the game's window is. It used to open on the mouse's screen, so going to a browser on another monitor could take the minimap there for good (reported by the owner). The mouse's screen now only counts when the game isn't open.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
-- **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While playing or hidden it opens alone over the game (`peek` in `src/main.js`).
+- **Recipes** (Alt+R): 1,751 wiki recipes with search, categories, ingredients and what each thing is used for. While minimized it opens alone over the game (`peek` in `src/main.js`).
 - The same window says where 359 things come from: gathering spots, farming, mobs, merchants with prices, and chests and rewards, with amounts, chances, places and a Map button where our map has the source. Ingredients nobody makes have their own category, **Found or bought**.
-- **The list** (`#panel`, `setUpPanel` in `renderer/app.js`) can be moved by its title and minimized to it, which also puts the top bar away (0.16.0). There is no Play with overlay button any more: the list closes with the game's map, even if it was opened before the map. Off the map, the Hide button reads **Close** and leaves the minimap (`closeOverlay`).
 - **Bonuses** (0.16.0): the recipe window says what a thing does for the player, for the 612 things where the wiki does (`whatItDoes` in `renderer/recipes.js`). Nothing shows for the rest.
 - **Pinned recipes** (0.9.0): **Pin to screen** on a recipe keeps its ingredients on screen while playing. Several can be pinned, the box can be dragged, and Alt+P shows or hides it. It hides in menus and build mode like the minimap, with its own setting.
 - Minimap can be round, see-through, and hidden in menus.
 - **Map** in the recipe window (0.10.0) and the target button on each row of the list (0.11.0, with links to each person and place under a quest's Details) switch to our own map, move to the nearest location (or the busiest spot without the mod), and ping the closest 60 (`startPing` in `renderer/app.js`). Nothing is ticked unless **Keep on map** is pressed, and **Done** restores the previous view, and reopens the recipe window if it started there.
-- Nine changeable shortcuts (the `...Key` settings), using any key alone or with Ctrl, Alt or Shift. Those that would type something are released while one of our search boxes has the cursor (`typing` in `src/main.js`), tray icon, opacity, marker size. Choices are remembered.
+- Eight changeable shortcuts (the `...Key` settings), using any key alone or with Ctrl, Alt or Shift. Those that would type something are released while one of our search boxes has the cursor (`typing` in `src/main.js`), tray icon, opacity, marker size. Choices are remembered.
 
 README.md covers how to run, test and build it.
 
@@ -77,7 +78,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Recipes come from the wiki's `{{Recipe}}` template on 1,413 pages. 84 of 1,835 have no ingredients filled in (mostly capes) and are left out. 16 items have no picture.
 - The wiki's drop and shop tables can be asked for in bulk with `action=bucket` (tables `dropsline` and `storeline`). On 2026-12-25 they held 2,600 and 281 rows. 131 of the shop rows are things merchants buy from the player and are left out.
 - Opening a wiki page used to hide the overlay completely, and locking left the recipe window on screen where nothing could click it (reported by the owner on 0.10.1). Since 0.11.0 the overlay steps aside by itself when the browser comes to the front and returns to the same window with the game (`wiki:open` and `comeBack` in `src/main.js`), and locking closes the recipe window.
-- Clicking Open and Hide quickly on 0.13.0 left the overlay ignoring the mouse until Alt+L was pressed twice (reported by the owner). A mouse message from the window, sent before it had heard about the last switch, arrived after it and was obeyed. Since 0.13.1 each switch has a number (`switches` in `src/main.js` and `src/preload.js`) and late messages are dropped. Open also takes a click straight away when the mouse is still where Hide was. On screens about 1024 pixels wide the top bar has two lines, so the two buttons are not in the same place there. GitHub's Windows computers have that size.
+- Clicking Open and Hide quickly on 0.13.0 left the overlay ignoring the mouse until Alt+L was pressed twice (reported by the owner). A mouse message from the window, sent before it had heard about the last switch, arrived after it and was obeyed. Since 0.13.1 each switch has a number (`switches` in `src/main.js` and `src/preload.js`) and late messages are dropped. Open also takes a click straight away when the mouse is still where Hide was. On screens about 1024 pixels wide the top bar has two lines, so the two buttons are not in the same place there. GitHub's Windows computers have that size. Those buttons are gone since 0.17.0, but Expand and Minimize rely on the same numbering.
+- A window without the keyboard doesn't keep `setPointerCapture` (seen on Linux on 2026-12-27), so dragging the minimized panel never let go. `setUpPanel` listens on the whole window instead.
+- GitHub's Windows computers have a 1024 by 768 screen, where the recipe window could cover the minimized panel. The panel now stays on top of it. To see such failures on Linux, run the app tests with `xvfb-run -a -s "-screen 0 1024x768x24"`.
 - Trying the installer on 0.13.x, the owner got "Another mod loader (dwmapi.dll) is already in the game's folder". Since 0.13.2 a `dwmapi.dll` that names itself "UE4SS Injection Proxy", with no `UE4SS.dll` and no `override.txt`, counts as a leftover and is replaced (`checkSwitch` in `src/modinstall.js`). Any other `dwmapi.dll` still stops the install.
 - That notification was headed "Electron", because the build left the .exe's details unedited (`signAndEditExecutable: false`). 0.13.2 takes that setting out, and the Windows test checks the name.
 - The Jagex notice in the app and README matches section 8.1 of the Fan Content Policy (checked 2026-12-26).
@@ -100,6 +103,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Leaflet never asks again for a map picture that failed to load, which also left the map grey. This was found while looking into that report. Since 0.16.0 `tiles` in `renderer/app.js` tries again, after 1 second at first and at most every 30.
 
 ## Owner's decisions
+
+- "Only allow users to minimize, not close it. Combine recipes and minimap toggle with Find on map and always have it on screen just minimized when launched into game" (asked 2026-12-27). Built in 0.17.0. It replaces the parts of the older decisions below about the panel disappearing off the map, opening fully with the map, and the Hide and Open buttons.
 
 - Let the "node search" be moved, and "instead of allowing to hide the entire overlay with 'Play with Overlay' have it disappear when not on the map ingame and a minimize button to easily expand when needed" (asked 2026-12-27).
 - Recipes should explain the bonuses of food, gear and other items, if any apply (asked 2026-12-27).
@@ -130,7 +135,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 - "How the wiki on recipes explain the bonuses" was read as "Have the recipes window explain them".
 - Five effects that the wiki only names in its stats (Bleed, Burning, Poison, Lightness, Experienced Angler) have a one-line summary written by the assistant from their wiki pages (`EXPLAINED` in `scripts/bonus-parse.mjs`).
-- Minimizing the list also puts the top bar away, since the owner wanted the map clear. Alt+L still opens the list off the map, because Settings and the minimap's arrangement are needed there. **Hide** on the map was kept as it was.
+- For 0.17.0, "always have it on screen" is taken to mean while in the game. Hiding on the desktop, at the main menu and behind other programs was asked for earlier and is kept.
+- The panel is still minimized when the game's map closes, because an expanded one would take clicks and cover the game. It comes back expanded with the map only if the player left it so there.
+- Alt+M was dropped, since showing or hiding no longer exists. The view switch, opacity and line-up went into the expanded part, and Quit into the tray menu only, so nothing in the panel closes it.
 - The dungeon note doesn't name the dungeon, and there are no dungeon maps, because the wiki's map has only the surface.
 
 - The app itself never reads the game's memory or files. Only the optional mod touches the game.
@@ -152,10 +159,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - Map moves the overlay's own map, not the game's. Whether the mod could move the game's map hasn't been looked into.
 - When a source lists the same item more than once, the best chance is shown with "Up to".
 - Switching to another program hides the overlay, unless that program is on a different screen.
-- The shortcuts Alt+M and Alt+L were picked to avoid TH.GL's F5 to F10 keys. They haven't been checked against the game's own keys.
+- The shortcut Alt+L was picked to avoid TH.GL's F5 to F10 keys. It hasn't been checked against the game's own keys.
 
 ## Not tested or unfinished
 
+- **0.17.0's panel has not been tried in the real game**, in particular clicking its title while minimized, with and without the mod. Tests use a stand-in for the map and made-up reports from the mod. Starting minimized again after the game itself is restarted has no test.
 - **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.
 - **0.16.0's dungeon note has not been tried in a real dungeon.** Tests use made-up positions outside the map. A dungeon whose coordinates fall inside the surface map's square would still show sea without a note.
 
