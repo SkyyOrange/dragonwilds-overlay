@@ -154,6 +154,8 @@ test('new versions are recognised, and only what an update left is deleted', asy
   assert.deepStrictEqual(left('D:\\a\\DragonwildsOverlay-0.15.0.exe', 'x --replaces=D:\\a\\DragonwildsOverlay-0.14.0.exe'), ['D:\\a\\DragonwildsOverlay-0.14.0.exe', 'D:\\a\\DragonwildsOverlay-0.15.0.exe']);
   assert.deepStrictEqual(left('D:\\DragonwildsOverlay-0.15.0.exe', `x "--replaces=${old}"`), [old], 'an installer kept somewhere else stays');
   assert.deepStrictEqual(left(installer, `"${installer}"`), [], 'started by hand');
+  const downloaded = 'C:\\Temp\\DragonwildsOverlay-update\\DragonwildsOverlay-0.15.0.exe';
+  assert.deepStrictEqual(left(downloaded, `${downloaded} --updated`), [downloaded]);
   for (const name of ['other.exe', 'DragonwildsOverlay-0.15.0.exe', 'DragonwildsOverlay-0.16.0.exe']) assert.deepStrictEqual(left(installer, `x "--replaces=${folder}${name}"`), []);
 
   const place = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));

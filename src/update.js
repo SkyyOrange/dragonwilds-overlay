@@ -10,6 +10,7 @@ const path = require('node:path');
 const REPO = 'SkyyOrange/dragonwilds-overlay';
 const PAGE = `https://github.com/${REPO}/releases/latest`;
 const NAME = /^DragonwildsOverlay-(\d+\.\d+\.\d+)\.exe$/;
+const FOLDER = 'DragonwildsOverlay-update'; // where downloads go, in the temporary folder
 const HEADERS = { 'User-Agent': 'dragonwilds-map-overlay' };
 
 function isNewer(a, b) {
@@ -73,14 +74,17 @@ function start(file) {
   });
 }
 
-// What the single .exe left behind: itself and the installer it downloaded. text is started-as.txt, written by
-// build/installer.nsh: the installer's path, then the command that started it. Nothing else is ever deleted.
+// What an update left behind: the installer it downloaded, and the single .exe if that is what was updated.
+// text is started-as.txt, written by build/installer.nsh: the installer's path, then the command that started it.
+// Nothing else is ever deleted, such as an installer the player downloaded.
 function leftovers(text, version, { dirname, basename } = path.win32) {
   const [installer, command = ''] = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const mine = NAME.exec(basename(installer))?.[1] === version;
+  if (mine && basename(dirname(installer)) === FOLDER) return [installer];
   const old = /--replaces=([^"]+?\.exe)(?="|\s|$)/i.exec(command)?.[1];
   const before = old && NAME.exec(basename(old))?.[1];
   if (!before || !isNewer(version, before)) return [];
-  return NAME.exec(basename(installer))?.[1] === version && dirname(installer) === dirname(old) ? [old, installer] : [old];
+  return mine && dirname(installer) === dirname(old) ? [old, installer] : [old];
 }
 
 // It may still be closing, so keep trying for a while.
@@ -98,4 +102,4 @@ function cleanUp(app, downloads, version) {
   try { for (const f of fs.readdirSync(downloads)) if (NAME.test(f.replace(/\.part$/, ''))) remove(path.join(downloads, f)); } catch { /* never updated */ }
 }
 
-module.exports = { PAGE, cleanUp, download, isNewer, leftovers, newest, parse, start };
+module.exports = { FOLDER, PAGE, cleanUp, download, isNewer, leftovers, newest, parse, start };

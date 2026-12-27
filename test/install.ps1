@@ -43,6 +43,7 @@ $downloads = "$env:TEMP\DragonwildsOverlay-update"
 New-Item -ItemType Directory $downloads -Force | Out-Null
 $next = "$downloads\DragonwildsOverlay-$version.exe"
 Copy-Item $installer $next
+"Update from $next"
 $before = (Get-Running $app).Id
 Start-Process $next -ArgumentList '--updated'
 Wait-For 'the update replaces the running app' { $now = (Get-Running $app).Id; $now -and -not ($now | Where-Object { $_ -in $before }) }

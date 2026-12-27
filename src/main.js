@@ -186,7 +186,7 @@ async function installMod() {
 // ---- New versions ------------------------------------------------------------
 let updateState = {}; // text, and version if there is a newer one, and busy
 let found = null; // the newer version, from update.js
-const downloads = () => path.join(app.getPath('temp'), 'DragonwildsOverlay-update');
+const downloads = () => path.join(app.getPath('temp'), update.FOLDER);
 
 function setUpdate(change) {
   updateState = { ...updateState, ...change };
