@@ -13,7 +13,7 @@
   }
 
   // host: { openWiki, findOnMap(name) -> function or null, close } from app.js.
-  function create(data, sources, host) {
+  function create(data, sources, bonuses, host) {
     const box = $('recipes');
     let category = CATEGORIES[0];
     let results = [];
@@ -121,6 +121,20 @@
       return out;
     }
 
+    // What having, wearing, eating or drinking it does, when the wiki says so.
+    function whatItDoes(page) {
+      const b = bonuses.items[page];
+      if (!b) return [];
+      const time = (s) => (s % 60 ? `${s} seconds` : `${s / 60} minute${s === 60 ? '' : 's'}`);
+      const out = el('div', { className: 'bonuses' });
+      if (b.stats) out.append(el('dl', {}, ...b.stats.map(([label, value]) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value })))));
+      const list = (rows) => el('ul', {}, ...rows.map(([name, text, lasts]) => el('li', {},
+        ...(name ? [el('b', { textContent: name }), text ? `: ${text}` : ''] : [text]), ...(lasts ? [el('small', { textContent: ` for ${time(lasts)}` })] : []))));
+      if (b.effects) out.append(list(b.effects));
+      if (b.set) out.append(el('p', { textContent: 'Wearing pieces of the same armour set:' }), list(b.set.map((text, i) => [`${i + 1} piece${i ? 's' : ''}`, text])));
+      return [el('h4', { textContent: 'Bonuses' }), out];
+    }
+
     // 0.0571 -> "5.7%"
     function percent(share) {
       if (share == null) return '';
@@ -183,6 +197,7 @@
       const parts = [
         el('div', { className: 'title' }, picture(thing?.picture ?? name, 64), el('div', {},
           el('h3', { textContent: thing?.variant ? `${name} (${thing.variant})` : name }), el('p', { textContent: thing?.about ?? '' }), links)),
+        ...whatItDoes(thing?.page ?? name),
         ...(thing?.ways ?? []).map(way),
       ];
       const { hint } = sources.items[name] ?? {};

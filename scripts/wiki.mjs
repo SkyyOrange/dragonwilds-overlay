@@ -22,6 +22,22 @@ export async function ask(params) {
 }
 export const query = async (params) => (await ask({ action: 'query', ...params })).query;
 
+// Page text by the name asked for, following redirects.
+export async function pagesOf(names) {
+  const found = new Map();
+  for (const part of chunk(names, 50)) {
+    const q = await query({ prop: 'revisions', rvprop: 'content', rvslots: 'main', redirects: '1', titles: part.join('|') });
+    const moved = new Map([...(q.normalized ?? []), ...(q.redirects ?? [])].map((r) => [r.from, r.to]));
+    const texts = new Map(q.pages.map((p) => [p.title, p.revisions?.[0].slots.main.content]));
+    for (const name of part) {
+      let title = name;
+      for (let i = 0; moved.has(title) && i < 5; i++) title = moved.get(title);
+      if (texts.get(title)) found.set(name, { title, text: texts.get(title) });
+    }
+  }
+  return found;
+}
+
 // File names -> addresses of pictures about 200 pixels wide. Files that don't exist are left out.
 export async function pictureUrls(files) {
   const urls = new Map();

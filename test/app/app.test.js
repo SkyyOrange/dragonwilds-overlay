@@ -267,6 +267,34 @@ test('minimap follows the player from the mod file, and copes when it stops', as
   assert.ok(!(await page.isVisible('#mini')));
 });
 
+test('after a teleport the minimap fetches pictures again that failed, and says when the player is off the map', async () => {
+  const file = path.join(profile, 'DragonwildsOverlay', 'position.txt');
+  let n = 1000;
+  const stay = async (x, y, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(file, `${x}.0 ${y}.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
+  };
+  await page.click('#open-settings');
+  await stay(60000, 90000, 500);
+  let fail = true;
+  await page.route('**/dw/tiles/**', (r) => (fail ? r.abort() : r.fulfill({ path: path.join(root, 'src/tray.png') })));
+  const missing = () => page.evaluate(() => [...document.querySelectorAll('#mini-map .leaflet-tile')].filter((t) => !t.classList.contains('leaflet-tile-loaded')).length);
+  await stay(240000, 150000, 700);
+  assert.ok(await missing() > 0);
+  assert.match(await page.textContent('#mini-note'), /didn't load. Trying again/);
+  fail = false;
+  await stay(240000, 150000, 4500);
+  assert.strictEqual(await missing(), 0);
+  assert.ok(!(await page.isVisible('#mini-note')));
+  await stay(600000, 150000, 500);
+  assert.strictEqual(await page.textContent('#mini-note'), "No map here. You're in a dungeon or off the surface map.");
+  await shot('off-map');
+  await stay(60000, 90000, 500);
+  assert.ok(!(await page.isVisible('#mini-note')));
+  await page.unroute('**/dw/tiles/**');
+  await page.click('#settings form button');
+  await page.waitForTimeout(3300);
+});
+
 test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
   await page.click('#open-settings');
   await page.check('#mini-round');
@@ -502,6 +530,20 @@ test('recipes can be searched, followed to their ingredients, and opened alone o
   await page.click('#recipe-back');
   assert.match(await page.textContent('#recipe-detail h3'), /Bronze Sword/);
   await page.click('#recipe-back');
+  // What it does for the player comes before how to make it.
+  for (const [name, says] of [
+    ['Meat Pizza', /Bonuses.*Health.*Sustenance \(hunger\)\+110.*Meaty Meal: Reduces hunger drain by 25% for 10 minutes.*Cooking XP/s],
+    ['Adamant Platelegs', /Melee defence\+32.*same armour set.*1 piece: -33% Block Stamina Cost.*3 pieces: \+25% Damage/s],
+    ['Ring of Life', /When close to death, teleports you to your current bed/],
+  ]) {
+    await page.fill('#recipe-search', name);
+    await page.locator('#recipe-grid .card').first().click();
+    assert.match(await page.textContent('#recipe-detail'), says);
+    await shot(`bonuses-${name}`);
+  }
+  await page.fill('#recipe-search', 'rope');
+  await page.locator('#recipe-grid .card').first().click();
+  assert.doesNotMatch(await page.textContent('#recipe-detail'), /Bonuses/);
   await page.fill('#recipe-search', '');
   await page.click('#recipe-categories button:has-text("Buildings")');
   await page.locator('#recipe-body').evaluate((e) => { e.scrollTop = e.scrollHeight; });

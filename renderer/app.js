@@ -39,9 +39,24 @@ function refit(m) {
   m.setView(centre, m.getZoom(), { animate: false });
 }
 
-const tiles = () => L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
-  bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
-});
+// Leaflet leaves a piece of map empty for good when its picture fails to load once, so ask for it again.
+// onTrouble(true or false): whether pieces are missing right now.
+function tiles(onTrouble = () => {}) {
+  const layer = L.tileLayer('https://maps.runescape.wiki/dw/tiles/{z}/{x}_{y}.png', {
+    bounds: WORLD, noWrap: true, minZoom: -1, maxZoom: 8, minNativeZoom: 0, maxNativeZoom: 4,
+  });
+  const failed = new Map(); // piece -> how often it failed
+  const forget = ({ tile }) => { if (failed.delete(tile) && !failed.size) onTrouble(false); };
+  layer.on('tileerror', ({ tile }) => {
+    const times = (failed.get(tile) ?? 0) + 1;
+    failed.set(tile, times);
+    onTrouble(true);
+    const { src } = tile;
+    setTimeout(() => { if (failed.has(tile)) tile.src = src; }, Math.min(1000 * 2 ** (times - 1), 30000));
+  });
+  layer.on('tileload tileunload', forget);
+  return layer;
+}
 tiles().addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
 
@@ -830,7 +845,7 @@ async function init() {
 
   let saveMini;
   mini = Minimap.create({
-    crs, tiles, Mark, badgeRadius, refit,
+    crs, tiles, world: WORLD, Mark, badgeRadius, refit,
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
   const showMini = (value) => {
@@ -845,7 +860,7 @@ async function init() {
   showPlayer(null);
 
   // The same thing often has a slightly different name on the map, such as "Clay" and "Clay Node".
-  const recipes = Recipes.create(data.recipes, data.sources, {
+  const recipes = Recipes.create(data.recipes, data.sources, data.bonuses, {
     openWiki: overlay.openWiki,
     close: () => showRecipes(false),
     findOnMap(full) {
