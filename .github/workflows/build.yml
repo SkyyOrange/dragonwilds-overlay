@@ -34,10 +34,13 @@ jobs:
         if: always()
         with:
           name: DragonwildsOverlay
-          path: |
-            dist/DragonwildsOverlay-*.exe
-            mod/**
-            shots/*.png
+          path: dist/DragonwildsOverlay-*.exe # only this, so the download has no folders
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: Screenshots
+          path: shots/*.png
           if-no-files-found: warn
 
   # Each new version number that reaches main becomes a release, which is where running copies look for updates.
@@ -58,6 +61,8 @@ jobs:
           path: built
       - run: |
           version=$(jq -r .version package.json)
+          exe="built/DragonwildsOverlay-$version.exe"
+          test -f "$exe"
           if gh release view "v$version" > /dev/null 2>&1; then echo "v$version is already out"; exit 0; fi
-          gh release create "v$version" "built/dist/DragonwildsOverlay-$version.exe" --target "$GITHUB_SHA" --title "Dragonwilds Overlay $version" \
+          gh release create "v$version" "$exe" --target "$GITHUB_SHA" --title "Dragonwilds Overlay $version" \
             --notes "Download DragonwildsOverlay-$version.exe below and run it. It isn't signed, so Windows may show \"Windows protected your PC\". Choose More info, then Run anyway."

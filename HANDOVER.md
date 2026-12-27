@@ -61,7 +61,7 @@ README.md covers how to run, test and build it.
 | `data/markers.json` | Built-in locations. Generated, so don't edit by hand |
 | `scripts/update-data.mjs`, `scripts/wiki-parse.mjs` | Rebuild that file from the wiki |
 | `test/unit`, `test/app` | Quick tests, and tests that drive the real app. `mouse.test.js` moves the real mouse, on Windows only. Run nothing else beside the app tests, because one of them measures lag |
-| `.github/workflows/build.yml` | Tests and builds on Windows for each pull request. The .exe is the run's `DragonwildsOverlay` artifact |
+| `.github/workflows/build.yml` | Tests and builds on Windows for each pull request. The run's `DragonwildsOverlay` artifact holds only the .exe, with no folders. The app test's pictures are in `Screenshots` |
 
 Coordinates are game units. The map projection numbers in `renderer/app.js` come from the wiki's `MediaWiki:Gadget-maps.js`. If the wiki changes its map image, check them again there and in `BOUNDS` in `scripts/wiki-parse.mjs`.
 
@@ -112,6 +112,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Owner's decisions
 
+- Downloads should hold only the installer: "delete the other files with the installer that's unneeded" and "No extra folders" (asked 2026-12-27). Read by the assistant as the test builds' zip, which also had `dist`, `mod` and `shots` folders. Release pages already had only the .exe, next to the source code archives that GitHub adds by itself.
 - Dragging the panel and opening recipes should work "in inventory or other screens. not just map" (asked 2026-12-27).
 
 - "Only allow users to minimize, not close it. Combine recipes and minimap toggle with Find on map and always have it on screen just minimized when launched into game" (asked 2026-12-27). Built in 0.17.0. It replaces the parts of the older decisions below about the panel disappearing off the map, opening fully with the map, and the Hide and Open buttons.
