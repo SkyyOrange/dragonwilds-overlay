@@ -119,5 +119,43 @@ test('minimized, the panel can be used whenever the game shows a pointer', { ski
   await clickOn('panel-fold');
   await page.waitForSelector('body.locked');
   assert.strictEqual(await typed(), 1, 'and after minimizing');
+
+  // Clicking fast, with every switch happening under the mouse.
+  const locked = () => page.evaluate(() => document.body.classList.contains('locked'));
+  const works = async (when) => {
+    const before = await locked();
+    await clickOn('panel-fold');
+    assert.strictEqual(await locked(), !before, `the button works ${when}`);
+  };
+  const fold = await box('panel-fold');
+  await move(fold.x + fold.w / 2, fold.y + fold.h / 2);
+  for (const gap of [20, 60, 130]) {
+    for (let i = 0; i < 7; i++) {
+      mouse(2, 0, 0, 0, 0);
+      await wait(gap / 2);
+      mouse(4, 0, 0, 0, 0);
+      await wait(gap);
+    }
+    await wait(300);
+    await works(`after clicks ${gap} ms apart`);
+  }
+  // Letting go of the button can be missed when the window changes under it.
+  await move(width / 2, height - 60);
+  await page.evaluate(() => { holding = true; });
+  await works('after a missed release');
+  if (!(await locked())) await works('to minimize');
+  // Windows can stop telling a window about moves that go through it, and says nothing about that.
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    const set = w.setIgnoreMouseEvents.bind(w);
+    w.setIgnoreMouseEvents = (value) => set(value);
+  });
+  await page.evaluate(() => overlay.open());
+  await page.waitForSelector('body:not(.locked)');
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  await move(width / 2, height - 60);
+  await works('without passed on moves');
+  await works('and again');
   assert.match(fs.readFileSync(path.join(mod, 'overlay-log.txt'), 'utf8'), /mod play, pointer yes/);
 });

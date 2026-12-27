@@ -880,6 +880,12 @@ function setUpPanel() {
 async function init() {
   let latestLocked; // it can change while everything else is still loading
   overlay.onLocked((value) => { latestLocked = value; });
+  // Where the mouse is while it goes through to the game. Its moves usually arrive as events too, but not always.
+  overlay.onMouse((x, y) => {
+    holding = false; // nothing of ours can be held then
+    mouseAt = [x, y];
+    checkMouse(x, y);
+  });
   overlay.onPointer((value) => {
     pointer = value;
     if (mouseAt && document.body.classList.contains('locked')) checkMouse(...mouseAt);

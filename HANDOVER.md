@@ -8,12 +8,12 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.17.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.17.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
 - **One panel, always on screen** (0.17.0, `#panel`, `setUpPanel` in `renderer/app.js`). It holds the list, the view switch, opacity and line-up, and its title has **Recipes**, **Minimap** and **Expand/Minimize**. It can be moved by the title and minimized to it, never hidden or closed. Alt+L does the same as the button, and Esc or closing the window minimizes. There is no Alt+M, Hide, Open or top bar any more. Quit is only in the tray icon's menu.
-- **Minimized** (called `locked` in the code): the game gets all keys and all clicks, except on the panel's title. Our own big map is hidden and the minimap stays. The title takes the mouse when Windows says a pointer is showing (`pointer` in `src/presence.js`, `watchPointer` in `src/main.js`), the mod says a menu is open, or the game's map is open (`checkMouse`). Otherwise the game uses the mouse to look around, and the title lets clicks through too. Up to 0.17.0 only the mod's word counted.
+- **Minimized** (called `locked` in the code): the game gets all keys and all clicks, except on the panel's title. Our own big map is hidden and the minimap stays. The title takes the mouse when Windows says a pointer is showing (`pointer` in `src/presence.js`, `watchMouse` in `src/main.js`), the mod says a menu is open, or the game's map is open (`checkMouse`). Otherwise the game uses the mouse to look around, and the title lets clicks through too. Up to 0.17.0 only the mod's word counted.
 - **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
@@ -106,6 +106,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
   - Where the mod said "play" although a pointer was showing, the title let every click through.
   - After closing Recipes or minimizing, the overlay kept the keyboard, so the game got no keys until it was clicked. `returnToGame` hands it back.
   - The player's position was sent only when it changed. If it arrived while the window was loading, the overlay believed there was no world, and hid the minimap, until the player moved.
+- 0.17.1 was only a test build for the owner, who reported on it: "when you spam or press expand it can break and stop working until you press Alt+L". `overlay-log.txt` showed the panel minimized with a pointer showing, so it should have taken clicks. Fast clicks alone didn't break it on GitHub's Windows computers. When the window isn't told about mouse moves that go through it, the panel stops working in just that way, and switching over brings it back. Electron gets those moves from a Windows hook, which Windows can drop. Since 0.17.2 the app also asks where the mouse is, 20 times a second while it goes through (`watchMouse`), and minimizing no longer hides the window for a moment. A test takes the passed on moves away: it fails on 0.17.1 and passes on 0.17.2.
 - A failed or ended screen capture could leave the map counted as open for good, which hides the minimap in **On game map**. That was found by reading the code and not seen happening. 0.17.1 tries again, and the minimap comes back as soon as the map closes.
 - The owner's files on 2026-12-27 showed the minimap switched on, so it wasn't turned off by accident.
 
@@ -173,6 +174,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).
+- **That lost mouse moves are what the owner ran into is an inference**, from the log and because Alt+L cures it. The hook being dropped was not seen happening, also not when the app was kept busy on purpose.
 - The title was tried with a real mouse over a stand-in for the game, not the game itself (`test/app/mouse.test.js`, Windows only). If the game draws its own pointer and hides Windows' one, only the mod's word counts, as before.
 - **0.17.0's panel has not been tried in the real game**, in particular clicking its title while minimized, with and without the mod. Tests use a stand-in for the map and made-up reports from the mod. Starting minimized again after the game itself is restarted has no test.
 - **0.16.0's screen fix has not been tried with two real monitors.** The test pretends to have two.

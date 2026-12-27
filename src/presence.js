@@ -76,12 +76,13 @@ function pointer() {
   return { shown: info.flags === 1 && Number(info.cursor) !== 0, where: `${info.x},${info.y}` };
 }
 
-// Gives the keyboard back to the game, if we have it. Windows doesn't do that by itself when our window stays up.
+// Gives the keyboard back to the game, if we have it. Says whether the game has it now.
 function returnToGame() {
-  if (process.platform !== 'win32' || game === null) return;
+  if (process.platform !== 'win32' || game === null || !windows.exists(game) || windows.minimised(game)) return false;
+  if (windows.front() === game) return true;
   const pid = [0];
   windows.owner(windows.front(), pid);
-  if (pid[0] === process.pid && windows.exists(game) && !windows.minimised(game)) windows.focus(game);
+  return pid[0] === process.pid && windows.focus(game);
 }
 
 // The game counts as in front while our own list is being used, or while a program on another screen is.

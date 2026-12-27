@@ -106,7 +106,7 @@ function createWindow() {
       });
     } else setLocked(true);
     watchGame();
-    watchPointer();
+    watchMouse();
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -317,25 +317,34 @@ function watchGame() {
   }, 250);
 }
 
-// Minimized, the panel's title only takes the mouse while the game shows a pointer to click with. Over the title
-// the pointer is ours, so what the game wants can only be seen while the mouse goes through to it.
-// Windows keeps showing ours until the mouse moves, so a pointer only counts once it has.
-function watchPointer() {
+// Looks at the mouse while it goes through to the game, for two reasons.
+// Where it is: Electron passes moves on through a hook that Windows drops for good, without a word, if we're ever slow to
+// answer. The panel then never noticed the mouse again until the overlay was switched over.
+// Whether the game shows a pointer: minimized, the panel's title only takes the mouse while it does. Over the title the
+// pointer is ours, and Windows keeps showing ours until the mouse moves, so a pointer only counts once it has.
+function watchMouse() {
   let start = null;
   let moved = false;
+  let last = null;
   setInterval(() => {
-    if (quitting || !locked || away || taking) { start = null; moved = false; return; }
+    if (quitting || away || taking) { start = null; moved = false; return; }
     let found = null;
-    try { found = presence.pointer(); } catch { /* then the mod's word counts */ }
+    try { found = presence.pointer(); } catch { /* then the mod's word and passed on moves count */ }
     const settled = moved;
     start ??= found?.where;
     moved ||= found?.where !== start;
-    if (found?.shown && !settled) return;
-    const now = found && found.shown;
-    if (now === pointer) return;
-    pointer = now;
-    win.webContents.send('pointer', now);
-  }, 100);
+    const shown = found && found.shown;
+    if (shown !== pointer && (!shown || settled)) {
+      pointer = shown;
+      win.webContents.send('pointer', shown);
+    }
+    if (found && last && found.where !== last) {
+      const { x, y } = screen.getCursorScreenPoint();
+      const at = win.getBounds();
+      win.webContents.send('mouse', x - at.x, y - at.y);
+    }
+    if (found) last = found.where;
+  }, 50);
 }
 
 function leave() {
@@ -459,13 +468,12 @@ function setLocked(value, { focus = true } = {}) {
   taking = !value;
   pointer = undefined;
   if (value) {
-    // Hiding hands focus back to the game. Showing inactive then leaves it there.
+    // Hand focus back to the game. Hiding does that too, but may pick another program, and loses clicks meanwhile.
     if (!win.isVisible()) moveToGame();
-    else if (!before) win.hide();
+    else if (!before && !presence.returnToGame()) win.hide();
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
-    presence.returnToGame();
   } else {
     win.setFocusable(true);
     // Changing focusable on Windows can put the window back in the taskbar.
