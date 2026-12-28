@@ -1,4 +1,4 @@
--- Version 1
+-- Version 2
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map.
@@ -118,6 +118,7 @@ local PER_TURN = 40 -- icons added each time, so the game doesn't stutter
 
 local list = nil    -- { revision, size, points = { { picture, x, y } } } from icons.txt
 local holder = nil  -- the actor that owns our icons
+local old = nil     -- the one with the icons of the list before, which stays until the new ones are up
 local textures = {} -- picture number -> texture
 local done = 0      -- how many of list.points have been handled
 local failure = nil
@@ -188,7 +189,13 @@ local function addIcon(point, z, world)
   if has.bIconInteractable then icon.bIconInteractable = false end -- leave clicks to the game's icons
 end
 
+local function removeOld()
+  if valid(old) then old:K2_DestroyActor() end
+  old = nil
+end
+
 local function clear()
+  removeOld()
   if valid(holder) then holder:K2_DestroyActor() end
   holder = nil
   textures = {}
@@ -199,7 +206,21 @@ local function updateIcons(pawn, look)
   if look then
     local new = readList()
     if new then
-      clear()
+      -- Without the old icons while the new ones are being added, the map would be bare for seconds.
+      -- If those weren't complete themselves, the ones before them are the better ones to keep.
+      if #new.points > 0 and valid(holder) and not failure then
+        if done >= #list.points or not valid(old) then
+          removeOld()
+          old = holder
+        else
+          holder:K2_DestroyActor()
+        end
+        holder = nil
+        textures = {}
+        done = 0
+      else
+        clear()
+      end
       list = new
       failure = nil
       if #list.points == 0 then report() end
@@ -230,6 +251,7 @@ local function updateIcons(pawn, look)
     pcall(clear)
     report()
   elseif done >= #list.points then
+    removeOld()
     log("Icons on the game's map are ready.")
     report()
   end

@@ -3,6 +3,7 @@
 (function () {
   const IDLE_MS = 1200; // between looks while the game's map isn't open
   const HURRY_MS = 250;
+  const RETRY_MS = 1500; // how long to keep looking at every frame after losing the map, which is often still there
   let worker;
   let stream;
   let video;
@@ -13,6 +14,7 @@
   let asked = false; // the worker is busy with a frame
   let every = false; // look at every frame, not just now and then
   let hurry = 0; // until when to look more often, because the map may be opening
+  let found = -Infinity; // when the map was last recognised
   let seen = 0; // when the newest frame arrived
 
   async function openScreen() {
@@ -69,7 +71,9 @@
       // While the game's map is closed, wait before the next look to leave the processor to the game.
       if (!data.view) fresh = true;
       clearTimeout(timer);
-      timer = setTimeout(look, data.view && every ? 0 : performance.now() < hurry ? HURRY_MS : IDLE_MS, mine);
+      if (data.view) found = performance.now();
+      const close = every && performance.now() - found < RETRY_MS;
+      timer = setTimeout(look, close ? 0 : performance.now() < hurry ? HURRY_MS : IDLE_MS, mine);
     };
     await video.play();
     look(mine);
@@ -97,6 +101,7 @@
     clearTimeout(timer);
     asked = false;
     fresh = false;
+    found = -Infinity;
     worker?.postMessage({ forget: true });
     stream?.getTracks().forEach((t) => t.stop());
     stream = null;

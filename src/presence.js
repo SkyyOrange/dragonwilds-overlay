@@ -13,6 +13,7 @@ function load() {
   koffi.struct('CURSORINFO', { size: 'uint32_t', flags: 'uint32_t', cursor: 'intptr_t', x: 'int32_t', y: 'int32_t' });
   return {
     cursor: user32.func('bool __stdcall GetCursorInfo(_Inout_ CURSORINFO *info)'),
+    key: user32.func('int16_t __stdcall GetAsyncKeyState(int key)'),
     focus: user32.func('bool __stdcall SetForegroundWindow(intptr_t window)'),
     front: user32.func('intptr_t __stdcall GetForegroundWindow()'),
     owner: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t window, _Out_ uint32_t *pid)'),
@@ -67,13 +68,13 @@ function look() {
   };
 }
 
-// Whether a mouse pointer is showing. While walking around, the game hides it. where: a text that changes when it moves. Null where this can't be told.
+// Whether a mouse pointer is showing. While walking around, the game hides it. where: a text that changes when it moves. pressed: the left button went down since the last look. Null where this can't be told.
 function pointer() {
   if (process.platform !== 'win32') return null;
   windows ??= load();
   const info = { size: 24, flags: 0, cursor: 0, x: 0, y: 0 };
   if (!windows.cursor(info)) return null;
-  return { shown: info.flags === 1 && Number(info.cursor) !== 0, where: `${info.x},${info.y}` };
+  return { shown: info.flags === 1 && Number(info.cursor) !== 0, where: `${info.x},${info.y}`, pressed: windows.key(1) !== 0 };
 }
 
 // Gives the keyboard back to the game, if we have it. Says whether the game has it now.

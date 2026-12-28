@@ -22,14 +22,14 @@ let pointer; // whether a pointer was last seen while it went through, or undefi
 let mapOpen = false; // the game's map is on screen
 let onMap = false; // expanded over the game's map, so it's minimized when the map closes
 let mapWanted = false; // expand with the game's map, because it was last left like that there
-let peek = false; // only the recipe window is open, over the game
+let alone = null; // the only window that is open, over the game or the desktop: 'recipes' or 'settings'
 let quitting = false;
 let browserWait; // timer while a wiki page opens
 let notice = ''; // about shortcuts that had to change, shown when the overlay opens
 let pingFrom = false; // Map was pressed in the recipe window while it was open alone
 let typing = false; // in one of our own search boxes
 let mod; // what the game mod reports: { alive, inWorld }
-let away = null; // while the player isn't in the game: 'open', 'locked' or 'peek', to go back to
+let away = null; // while the player isn't in the game: 'open', 'locked' or what was open alone, to go back to
 let seen = null; // what presence.js last saw in front
 let forced = false; // opened from its icon outside the game
 
@@ -317,39 +317,45 @@ function watchGame() {
   }, 250);
 }
 
-// Looks at the mouse while it goes through to the game, for two reasons.
+// Looks at the mouse, for two reasons.
 // Where it is: Electron passes moves on through a hook that Windows drops for good, without a word, if we're ever slow to
-// answer. The panel then never noticed the mouse again until the overlay was switched over.
+// answer. The panel then never noticed the mouse again until the overlay was switched over. Saying who has the mouse as
+// well lets the window put it right if it had that wrong.
 // Whether the game shows a pointer: minimized, the panel's title only takes the mouse while it does. Over the title the
 // pointer is ours, and Windows keeps showing ours until the mouse moves, so a pointer only counts once it has.
 function watchMouse() {
   let start = null;
   let moved = false;
   let last = null;
+  let down = false;
   setInterval(() => {
-    if (quitting || away || taking) { start = null; moved = false; return; }
+    if (quitting || away) { start = null; moved = false; return; }
     let found = null;
     try { found = presence.pointer(); } catch { /* then the mod's word and passed on moves count */ }
-    const settled = moved;
-    start ??= found?.where;
-    moved ||= found?.where !== start;
-    const shown = found && found.shown;
-    if (shown !== pointer && (!shown || settled)) {
-      pointer = shown;
-      win.webContents.send('pointer', shown);
+    if (taking) { start = null; moved = false; } else {
+      const settled = moved;
+      start ??= found?.where;
+      moved ||= found?.where !== start;
+      const shown = found && found.shown;
+      if (shown !== pointer && (!shown || settled)) {
+        pointer = shown;
+        win.webContents.send('pointer', shown);
+      }
     }
-    if (found && last && found.where !== last) {
+    const pressed = !!found?.pressed && !down;
+    down = !!found?.pressed;
+    if (found && last && (found.where !== last || pressed)) {
       const { x, y } = screen.getCursorScreenPoint();
       const at = win.getBounds();
-      win.webContents.send('mouse', x - at.x, y - at.y);
+      win.webContents.send('mouse', x - at.x, y - at.y, !taking, pressed);
     }
     if (found) last = found.where;
   }, 50);
 }
 
 function leave() {
-  away = peek ? 'peek' : locked ? 'locked' : 'open';
-  if (peek) { peek = false; win.webContents.send('peek', false); }
+  away = alone ?? (locked ? 'locked' : 'open');
+  if (alone) setAlone(null);
   win.hide();
   // Other programs may want the same keys.
   globalShortcut.unregisterAll();
@@ -367,10 +373,7 @@ function comeBack() {
     // The game has only just come to the front, so leave it there.
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
-    if (before === 'peek') {
-      peek = true;
-      win.webContents.send('peek', true);
-    }
+    if (before !== 'open') setAlone(before);
     onMap = withMap;
   }
 }
@@ -414,13 +417,29 @@ function doneTyping() {
   if (!away) registerKeys();
 }
 
-function openSettings() {
+function setAlone(what) {
+  alone = what;
+  win.webContents.send('alone', what);
+}
+
+// Opens one window without the rest of the overlay.
+function showAlone(what) {
+  const wanted = mapWanted;
   show();
-  win.webContents.send('open-settings');
+  mapWanted = wanted;
+  setAlone(what);
+}
+
+// Next to the list if that's open, and otherwise by itself.
+function openSettings() {
+  if (alone === 'settings') win.show();
+  else if (!away && !locked && !alone) { show(); win.webContents.send('open-settings'); }
+  else showAlone('settings');
 }
 
 function toggle() {
-  if (away || peek) show();
+  if (alone === 'settings') endAlone();
+  else if (away || alone) show();
   else if (locked) expand();
   else play();
 }
@@ -438,7 +457,7 @@ function play() {
 
 // Expanded, the overlay would be in the way of playing, so it's minimized when the game's map closes.
 function matchMap() {
-  if (away || forced || peek) return;
+  if (away || forced || alone) return;
   // The game keeps the keyboard, so its own key still closes the map.
   if (mapOpen && mapWanted && locked) setLocked(false, { focus: false });
   // Expanded before the map was opened: from now on it belongs to the map too.
@@ -452,6 +471,11 @@ function waitForGame() {
   away = 'locked';
   win.hide();
   globalShortcut.unregisterAll();
+  // Already minimized when it shows again.
+  if (alone) setAlone(null);
+  locked = true;
+  onMap = false;
+  win.webContents.send('locked', true, ++switches);
 }
 
 // Locked means the markers and the panel's title stay on screen, but every key and all other clicks go to the game.
@@ -462,7 +486,7 @@ function setLocked(value, { focus = true } = {}) {
   locked = value;
   onMap = !value && mapOpen;
   if (value) doneTyping();
-  if (peek) { peek = false; win.webContents.send('peek', false); }
+  if (alone) setAlone(null);
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   taking = !value;
@@ -470,7 +494,7 @@ function setLocked(value, { focus = true } = {}) {
   if (value) {
     // Hand focus back to the game. Hiding does that too, but may pick another program, and loses clicks meanwhile.
     if (!win.isVisible()) moveToGame();
-    else if (!before && !presence.returnToGame()) win.hide();
+    else if (!before && !presence.returnToGame() && win.isFocused()) { note('the keyboard was not handed over, so the overlay hides for a moment'); win.hide(); }
     win.setFocusable(false);
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -485,19 +509,13 @@ function setLocked(value, { focus = true } = {}) {
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
 function toggleRecipes() {
-  if (peek) endPeek();
-  else if (!away && !locked) win.webContents.send('key', 'recipesKey');
-  else {
-    const wanted = mapWanted;
-    show();
-    mapWanted = wanted;
-    peek = true;
-    win.webContents.send('peek', true);
-  }
+  if (alone === 'recipes') endAlone();
+  else if (!away && !locked && !alone) win.webContents.send('key', 'recipesKey');
+  else showAlone('recipes');
 }
 
-function endPeek() {
-  if (peek) setLocked(true);
+function endAlone() {
+  if (alone) setLocked(true);
   matchMap(); // it may have opened or closed meanwhile
 }
 
@@ -592,20 +610,20 @@ ipcMain.handle('mouse:through', (_e, value, after) => {
   pointer = undefined;
 });
 // Kept next to the mod's files, and started over when it gets long. It only says what was on screen and when.
-ipcMain.on('note', (_e, text) => {
+ipcMain.on('note', (_e, text) => note(text));
+function note(text) {
   const file = path.join(path.dirname(position.FILE), 'overlay-log.txt');
   try {
     if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.old`);
     fs.appendFileSync(file, `${new Date().toISOString()} ${String(text).slice(0, 200)}\n`);
   } catch { /* not worth stopping for */ }
-});
-ipcMain.handle('peek:end', () => endPeek());
-ipcMain.handle('overlay:show', () => { pingFrom = peek; show(); });
+}
+ipcMain.handle('alone:end', () => endAlone());
+ipcMain.handle('overlay:show', () => { pingFrom = alone === 'recipes'; show(); });
 // Done looking at the map: back to just the recipe window, over whatever was there before.
-ipcMain.handle('peek:again', () => {
+ipcMain.handle('recipes:again', () => {
   if (!pingFrom || locked || !win.isVisible()) return;
-  peek = true;
-  win.webContents.send('peek', true);
+  setAlone('recipes');
 });
 ipcMain.handle('overlay:lock', () => play());
 ipcMain.handle('overlay:open', () => { if (locked) expand({ focus: false }); });

@@ -156,6 +156,8 @@ test('lining up puts markers where the player clicked', async () => {
 test('the panel is always there, and can only be moved and minimized', async () => {
   const box = () => page.locator('#panel').boundingBox();
   const drag = async (dx, dy) => {
+    // Expanding can move it once more, just after.
+    await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))); }));
     const b = await page.locator('#panel-bar').boundingBox();
     await page.mouse.move(b.x + 30, b.y + 10);
     await page.mouse.down();
@@ -216,6 +218,8 @@ test('the panel is always there, and can only be moved and minimized', async () 
   assert.strictEqual((await winState()).visible, true);
   await expand();
   await drag(-5000, -5000);
+  const last = await box();
+  assert.deepStrictEqual([last.x, last.y], [0, 0]);
 });
 
 test('choices survive a restart', async () => {
@@ -451,6 +455,26 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   assert.strictEqual(await native(), false);
   fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${revision} ${lines.length - 2} ok end\n`);
   await page.waitForSelector('body.native', { state: 'attached' });
+  // Going away and coming back, or minimizing, must not make the game put them all up again.
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.hide(); });
+  await page.waitForTimeout(700);
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.show(); });
+  await page.waitForTimeout(1300);
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  await page.waitForTimeout(1300);
+  await expand();
+  assert.strictEqual(read()[0].split(' ')[0], revision);
+  assert.strictEqual(await native(), true);
+  // With other markers chosen, the game keeps the old ones until the new ones are up, so ours don't flash in between.
+  await page.evaluate(() => { window.flashes = 0; new MutationObserver(() => { if (!document.body.classList.contains('native')) flashes++; }).observe(document.body, { attributeFilter: ['class'] }); });
+  await page.evaluate(() => { window.extra = entries.find((e) => !active.has(e.id) && e.points.length); enable(extra); });
+  await page.waitForFunction((old) => sent?.revision > old, Number(revision));
+  lines = read();
+  fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${lines[0].split(' ')[0]} ${lines.length - 2} ok end\n`);
+  await page.waitForTimeout(500);
+  assert.deepStrictEqual([await native(), await page.evaluate(() => flashes)], [true, 0]);
+  await page.evaluate(() => disable(extra.id));
   // The game closes, so its markers are gone and ours come back.
   clearInterval(alive);
   await page.waitForSelector('body:not(.native)', { state: 'attached', timeout: 6000 });
@@ -540,29 +564,78 @@ test('a new version is offered, downloaded, checked and started', async () => {
   await launch();
 });
 
-test('settings open from the icon near the clock, whatever the overlay is doing', async () => {
+test('settings open by themselves from the icon near the clock', async () => {
   const fromIcon = () => app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--settings']));
   const opens = async () => {
     await fromIcon();
     await page.waitForSelector('#settings[open]');
     assert.strictEqual((await winState()).visible, true);
-    assert.ok(!(await page.evaluate(() => document.body.classList.contains('locked'))));
     await page.waitForTimeout(800); // hiding for a moment must not close it again
     assert.ok(await page.isVisible('#settings'));
   };
-  await page.evaluate(() => overlay.lock());
-  await opens();
-  await opens(); // already open
-  await page.click('#settings form button');
+  const byItself = async () => {
+    for (const id of ['#panel', '#map', '#recipes', '#pins']) assert.ok(!(await page.isVisible(id)), `${id} stays away`);
+    // The minimap can still be arranged there.
+    assert.ok(await page.isVisible('#mini-map') && await page.isVisible('#mini-bar'));
+  };
+  const minimized = async () => {
+    await page.waitForSelector('body.locked:not(.peek)');
+    assert.ok(await page.isVisible('#panel-bar') && !(await page.isVisible('#settings')) && !(await page.isVisible('#search')));
+  };
   await page.evaluate(() => overlay.lock());
   await page.waitForSelector('body.locked');
   await opens();
+  await byItself();
+  await shot('settings-alone');
+  // What's around it can still be used.
+  const over = (sel) => page.evaluate((q) => { const b = document.querySelector(q)?.getBoundingClientRect(); checkMouse(...(b ? [b.x + 20, b.y + 20] : [innerWidth / 2, innerHeight - 5])); return through; }, sel);
+  assert.deepStrictEqual([await over('#settings'), await over('#mini'), await over('none')], [false, false, true]);
+  await opens(); // already open
+  await byItself();
   await page.click('#settings form button');
+  await minimized();
+  await opens();
+  await page.keyboard.press('Escape');
+  await minimized();
+  // Instead of the recipe window.
   await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--recipes']));
   await page.waitForSelector('#recipes:not([hidden])');
   await opens();
+  await byItself();
+  // Starting the app again still opens everything.
+  await expand();
+  await page.waitForSelector('#panel #search');
+  assert.ok(!(await page.isVisible('#settings')));
+  // Next to the list when that's open.
+  await opens();
+  assert.ok(await page.isVisible('#search'));
   await page.click('#settings form button');
-  await page.evaluate(() => { if (!$('recipes').hidden) $('recipe-close').click(); });
+  assert.ok(await page.isVisible('#search'));
+});
+
+test('the panel recovers if the two sides disagree about who has the mouse', async () => {
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  const box = await page.locator('#panel-fold').boundingBox();
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    const set = w.setIgnoreMouseEvents.bind(w);
+    w.setIgnoreMouseEvents = (v, o) => { globalThis.ignoring ??= v; set(v, o); };
+  });
+  // The test computer's own pointer is elsewhere and would join in afterwards, so look at the first thing that is said.
+  const says = async (thinks, x, y, passing) => {
+    await page.evaluate((v) => { through = v; }, thinks);
+    return app.evaluate(async ({ BrowserWindow }, args) => {
+      globalThis.ignoring = undefined;
+      BrowserWindow.getAllWindows()[0].webContents.send('mouse', ...args);
+      for (let i = 0; i < 40 && globalThis.ignoring === undefined; i++) await new Promise((r) => setTimeout(r, 10));
+      return globalThis.ignoring;
+    }, [x, y, passing]);
+  };
+  // It thinks it has the mouse, but it doesn't, and the other way around.
+  assert.strictEqual(await says(false, box.x + 5, box.y + 5, true), false);
+  assert.strictEqual(await says(true, box.x + 5, box.y + 400, false), true);
+  await expand();
 });
 
 test('shortcuts another program has are swapped for free ones, without an error', async () => {
@@ -831,6 +904,22 @@ test('only appears while the player is in the game', async () => {
   await until(true);
   await page.evaluate(() => overlay.lock());
   await until(false);
+  // Settings there open by themselves, and Done or Esc leaves nothing behind.
+  for (const close of [() => page.click('#settings form button'), () => page.keyboard.press('Escape')]) {
+    await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--settings']));
+    await until(true);
+    await page.waitForSelector('#settings', { state: 'visible' });
+    assert.ok(!(await page.isVisible('#panel')) && !(await page.isVisible('#map')));
+    await page.waitForTimeout(700);
+    await close();
+    await until(false);
+  }
+  // Back in the game it's minimized as always.
+  await see('game');
+  await until(true);
+  await page.waitForSelector('body.locked:not(.peek)');
+  await see('other', false);
+  await until(false);
   clearInterval(alive);
   await app.evaluate(({ app: a }) => a.emit('second-instance'));
   await page.evaluate(() => overlay.setSettings({ onlyInGame: false }));
@@ -961,6 +1050,18 @@ test('markers follow the game map as it moves, zooms and closes', async () => {
     await place(...next);
     times.push(await settle(next, 5000));
   }
+  // Covered for a few frames, which is what a fast move looks like: the markers don't blink.
+  v = [0.6, -2000, -2200];
+  await place(...v);
+  await settle(v, 5000);
+  await page.evaluate(() => { window.blinks = 0; new MutationObserver(() => { if (document.body.classList.contains('searching')) blinks++; }).observe(document.body, { attributeFilter: ['class'] }); });
+  await page.evaluate(() => { const at = performance.now(); for (let i = 0; i < 3; i++) placeOnGameMap({ view: null, width: 960, at }); });
+  await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
+  await page.waitForTimeout(100);
+  v = [0.6, -2010, -2205];
+  await place(...v);
+  await settle(v, 3000);
+  if (!process.env.CI) assert.strictEqual(await page.evaluate(() => blinks), 0);
   await app.evaluate(() => globalThis.fake.webContents.executeJavaScript('close_()'));
   await page.waitForSelector('body.searching', { state: 'attached', timeout: 5000 });
   console.log(`settled after ms: ${times}`);

@@ -167,6 +167,9 @@ dialog h3 { font-size: 14px; margin: 16px 0 4px; color: var(--gold); }
 #key-notice button { margin-left: 4px; padding: 2px 10px; }
 /* The minimap is for playing. With the full overlay open, only Settings brings it up, to arrange it. */
 body:not(.locked):not(.peek):not(.arranging) #mini { display: none; }
+/* Opened from the icon near the clock: nothing but Settings, and the minimap to arrange. */
+.settings-alone :is(#panel, #pins), .settings-alone:not(.tracking) #map { display: none; }
+.arranging #mini :is(#mini-bar, #mini-size) { visibility: visible; }
 .arranging #mini { display: flex !important; visibility: visible !important; z-index: 1110; }
 .arranging #mini .leaflet-overlay-pane { visibility: visible !important; }
 #native-state { color: var(--dim); }
