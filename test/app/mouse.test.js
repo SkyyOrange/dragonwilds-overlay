@@ -215,13 +215,18 @@ test('after Settings on the desktop, the panel expands and minimizes by mouse on
     assert.strictEqual(await locked(), !before, `the button works ${when}: ${state}`);
   };
   for (const round of [1, 2, 3]) {
+    // Windows can refuse to hand the keyboard over. The overlay then hides for a moment to let go of it.
+    if (round === 2) await app.evaluate(({ app: a }) => { process.mainModule.require(`${a.getAppPath()}/src/presence.js`).returnToGame = () => false; });
     says = 'menu';
     await world.evaluate(() => place(0.6, -2000, -2200));
     await page.waitForSelector('body.on-map.tracking', { timeout: 20000 });
     if (!(await locked())) await clickFold(`to begin round ${round}`);
     await clickFold(`to expand, round ${round}`);
     await clickFold(`to minimize, round ${round}`);
+    await world.evaluate(() => { clicks = 0; });
     await click(width / 2, height - 60); // back in the game
+    console.log(`clicks that reached the game after minimizing, round ${round}: ${await world.evaluate(() => clicks)}`);
+    assert.strictEqual(await world.evaluate(() => clicks), 1, `the game has the mouse after minimizing, round ${round}`);
     // Move the map about, as a player would.
     for (let i = 1; i <= 30; i++) { await world.evaluate((n) => place(0.6, -2000 - n * 20, -2200 - n * 10), i); await wait(30); }
     await wait(1500);
@@ -234,6 +239,6 @@ test('after Settings on the desktop, the panel expands and minimizes by mouse on
     await world.evaluate(() => close_());
     says = 'play';
     await page.waitForSelector('body:not(.on-map)');
-    await wait(1000);
+    await wait(2500);
   }
 });
