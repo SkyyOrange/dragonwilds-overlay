@@ -1,7 +1,7 @@
 {
   "name": "dragonwilds-overlay",
   "productName": "Dragonwilds Overlay",
-  "version": "0.19.5",
+  "version": "0.19.6",
   "description": "Map overlay for RuneScape: Dragonwilds showing resources, mobs and quests",
   "author": "SkyyOrange",
   "private": true,

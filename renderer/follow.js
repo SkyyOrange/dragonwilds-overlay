@@ -15,6 +15,7 @@
   let every = false; // look at every frame, not just now and then
   let hurry = 0; // until when to look more often, because the map may be opening
   let found = -Infinity; // when the map was last recognised
+  let open = false; // the mod says the game shows the menu that the map is in
   let seen = 0; // when the newest frame arrived
 
   async function openScreen() {
@@ -41,7 +42,7 @@
       return;
     }
     if (mine !== run) { frame.close(); return; }
-    worker.postMessage({ frame, at }, [frame]);
+    worker.postMessage({ frame, at, open }, [frame]);
   }
 
   async function start(callback) {
@@ -96,6 +97,8 @@
     if (value) soon();
   }
 
+  function likely(value) { open = value; }
+
   function stop() {
     run++;
     clearTimeout(timer);
@@ -108,5 +111,5 @@
     if (video) video.srcObject = null;
   }
 
-  window.Follow = { start, stop, soon, closely };
+  window.Follow = { start, stop, soon, closely, likely };
 })();

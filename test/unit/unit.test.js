@@ -282,6 +282,41 @@ test('dungeon pictures are asked for, made visible, kept, and only read when who
   assert.deepStrictEqual(dungeon.SURFACE, [BOUNDS.minX, BOUNDS.maxX, BOUNDS.minY, BOUNDS.maxY]);
 });
 
+test('the map is still recognised under hundreds of icons', async () => {
+  const Track = require('../../src/track');
+  let cv = require('@techstark/opencv-js');
+  if (cv instanceof Promise) cv = await cv;
+  else if (!cv.Mat) await new Promise((done) => { cv.onRuntimeInitialized = done; });
+  // A made-up map: soft shapes with a little contrast.
+  let seed = 5;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const size = 2000;
+  const map = new cv.Mat(size, size, cv.CV_8UC1, new cv.Scalar(110));
+  for (let i = 0; i < 9000; i++) {
+    const [x, y, w, h] = [rand(size - 40), rand(size - 40), 4 + rand(30), 4 + rand(30)];
+    const c = 80 + rand(70);
+    for (let v = y; v < y + h; v++) map.data.fill(c, v * size + x, v * size + x + w);
+  }
+  const index = Track.readIndex(Track.buildIndex(cv, map));
+  const view = { scale: 1, x: -500, y: -600 };
+  const [width, height] = [960, 540];
+  const frame = new cv.Mat(height, width, cv.CV_8UC1);
+  for (let v = 0; v < height; v++) frame.data.set(map.data.subarray((v + 600) * size + 500, (v + 600) * size + 500 + width), v * width);
+  const right = (at) => !!at && Math.abs(at.scale - 1) < 0.01 && Math.hypot(at.x - view.x, at.y - view.y) < 2;
+  assert.ok(right(Track.follow(cv, index, frame, view)));
+  // Round icons with dark rims and busy pictures, much stronger than the map.
+  for (let i = 0; i < 400; i++) {
+    const [cx, cy] = [10 + rand(width - 20), 10 + rand(height - 20)];
+    for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) {
+      const d = Math.hypot(a, b);
+      if (d <= 8) frame.data[(cy + b) * width + cx + a] = d > 6.5 ? 10 : (a * 3 + b * 5) & 8 ? 250 : 30;
+    }
+  }
+  assert.ok(!right(Track.follow(cv, index, frame, view)), 'the quick look is enough, so this tests nothing');
+  assert.ok(right(Track.follow(cv, index, frame, view, 60, true)));
+  for (const m of [map, frame]) m.delete();
+});
+
 test('lower levels in dungeon pictures are told apart, and each height is kept', async (t) => {
   const dungeon = require('../../src/dungeon');
   const { PNG } = require('pngjs');

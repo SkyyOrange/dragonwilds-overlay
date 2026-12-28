@@ -228,14 +228,16 @@
   }
 
   // Where is this frame, with no idea beforehand?
-  const find = (cv, index, grey) =>
-    solve(match(index, features(cv, grey, { perCell: 4, max: 2500, half: true }), null), { minAgree: 10 });
+  // crowded: hundreds of icons may cover the map. They stand out more than the map does, so look at more features and ask for
+  // more agreement in return. That takes about twice as long.
+  const find = (cv, index, grey, crowded = false) =>
+    solve(match(index, features(cv, grey, { perCell: crowded ? 8 : 4, max: crowded ? 6000 : 2500, half: true }), null), { minAgree: crowded ? 16 : 10 });
 
   // Where is it now, given roughly where it was? Much cheaper, so markers keep up with dragging.
   // When zoomed in past the largest picture we have, the frame is halved to match its detail.
-  function follow(cv, index, grey, last, slack = 60) {
-    const f = features(cv, grey, { perCell: 2, max: 1200, half: last.scale > 0.8 });
-    return solve(match(index, f, { ...last, slack }), { minAgree: 10 });
+  function follow(cv, index, grey, last, slack = 60, crowded = false) {
+    const f = features(cv, grey, { perCell: crowded ? 14 : 2, max: crowded ? 12000 : 1200, half: last.scale > 0.8 });
+    return solve(match(index, f, { ...last, slack }), { minAgree: crowded ? 25 : 10 });
   }
 
   return { STEP, buildIndex, readIndex, find, follow, features, match, solve };

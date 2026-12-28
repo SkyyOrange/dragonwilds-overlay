@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.19.5 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.19.6 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -144,7 +144,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Owner's decisions
 
-- "Also if you hover over a node icon on the map, tell what it is ... it does for some but not all" (asked 2026-12-28). Fixed in 0.19.5, see "Hovering" below.
+- "Also if you hover over a node icon on the map, tell what it is ... it does for some but not all" (asked 2026-12-28). 0.19.5 fixed part of it. "When I hover over icons still not showing their names" (on 0.19.5, the same day) is what 0.19.6 is for. See "Hovering".
 - "before I test this have ore nodes show up in dungeons too" (asked 2026-12-28). Built in 0.19.4. Leaving out plain stone and rune essence is our choice.
 - "Can you make it easier to distinguish upper and lower levels of the dungeon?" (asked 2026-12-28). Built in 0.19.3. The colours, arrows and the 250 units are our choice.
 - "Any way we can add icons for vault cores and chests and anima vents?" (asked 2026-12-28 about the dungeon map). Built in 0.19.2, on by default.
@@ -222,10 +222,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - On 2026-12-28 the "blinks" check in "markers follow the game map" failed once in a full run on a busy Linux machine and passed when run again. It depends on timing, and the code it tests hadn't changed.
-- **0.19.5's fix for the stutter has not been tried in the real game.** Whether drawing or saving the picture causes it wasn't measured before. `mod-log.txt` now says "A dungeon picture took X ms, Y of them to save it" each time one is slower than all before. If it still stutters: when saving is slow, lower `PIXELS`; when drawing is slow, take the picture from below less often, or switch off light and shadows in the camera's show flags (not tried, a mistake there could crash the game).
+- **0.19.5's fix for the stutter has not been tried in the real game.** Whether drawing or saving the picture causes it wasn't measured before. `mod-log.txt` now says "A dungeon picture took X ms, Y of them to save it" each time one is slower than all before. The owner's log on 0.19.5 says 40 ms for the slowest, all of it saving (which includes waiting for the drawing to finish), so a short hitch can remain. The owner hasn't said whether they still notice it. If it still stutters: when saving is slow, lower `PIXELS`; when drawing is slow, take the picture from below less often, or switch off light and shadows in the camera's show flags (not tried, a mistake there could crash the game).
 - A kept picture is never renewed, so a change in a vault, such as an opened door, doesn't show. Deleting the `dungeons` folder next to `settings.json` starts over. There's no button for that.
 - Mined ore: nodes whose `bHidden` is set are skipped, in the hope that mined ones are. Ore that the game places as foliage (`BP_InteractableFoliageISMC_OreNode`: clay, granite and stone) isn't found.
-- **Hovering:** Leaflet only tells the topmost canvas about the mouse. From 0.19.2 to 0.19.4 dungeon icons had their own canvas on the minimap, so after one visit to a dungeon the other minimap icons had no names until a restart. They now share one, and a test hovers over each. Names also depend on mouse moves that Windows passes on while clicks go to the game, which don't always arrive on the owner's PC, so `feelMouse` in `renderer/app.js` makes them up from the position the main process reports. That these two causes explain all the icons the owner saw without a name is an assumption.
+- **Hovering:** Leaflet only tells the topmost canvas about the mouse. From 0.19.2 to 0.19.4 dungeon icons had their own canvas on the minimap, so after one visit to a dungeon the other minimap icons had no names until a restart. They now share one, and a test hovers over each. Names also depend on mouse moves that Windows passes on while clicks go to the game, which don't always arrive on the owner's PC, so `feelMouse` in `renderer/app.js` makes them up from the position the main process reports.
+- **Hovering on the game's own map (0.19.6, not yet tried in the real game):** when the game draws the icons, names come from our unseen markers, which are only there while the overlay recognises the map (`tracking`). The owner's log showed the map open but not tracked while they hovered. With their 805 icons drawn on the real map picture, 0.19.5 placed 0 of 8 moving frames at most zooms, because the icons stand out more than the map and took the places of its features. `crowded` in `src/track.js` looks at more features and wants more agreement: 8 of 8 at all six zooms tried, about 50 to 130 ms a frame instead of 20 to 50. It's only tried when the quick look fails and the mod says a menu is open (`Follow.likely`), so it costs nothing while playing. Another way would be the plugin's own `SetIconTooltipText`, but that probably needs `bIconInteractable`, which could take clicks from the game's map.
 - **Levels, icons and ore work in the real game** (0.19.4): "Everything works but the floor thing is stuttering my screen" (2026-12-28). The owner's log showed 93 squares, so 186 pictures, in 3.5 minutes. All 33 repeats came out the same within 1%, both in how much was filled and how much was lower. Ore was found through `BP_OreNode_C` and `BP_MiningRock_Base_C`.
 - Opened chests, taken cores and empty vents still show, because how the game marks them isn't known.
 - Version 4 of the mod, only in the 0.19.0 test build, listens to `dungeon.txt`. The overlay deletes that file, so that a game not restarted yet doesn't send sideways pictures to be kept.
@@ -267,4 +268,4 @@ The repository has been public since 2026-12-26, and v0.14.1 is its first releas
 
 Everything here is now readable by anyone, so keep personal details out of code, notes, commits and pull requests. The owner merges, or tells the assistant to. Merging a higher version number sends it to everyone who uses the app, so test first.
 
-First get the owner's word on whether the stutter in vaults is gone (see "Not tested or unfinished"). If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
+First get the owner's word on whether the stutter in vaults is gone and icons on the game's map show their names (see "Not tested or unfinished"). If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.

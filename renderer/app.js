@@ -463,6 +463,7 @@ const showInMenu = () => {
   document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus && screenName !== 'inventory' && !mapThere);
 };
 let playerAt = null;
+let menuSince = Infinity; // when the game's screen opened
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
@@ -472,6 +473,9 @@ function showPlayer(where) {
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   screenName = where?.screen ?? '';
+  // The mod can't always tell the map from other screens, so for a moment any of them may be it.
+  if (!inMenu) menuSince = Infinity; else menuSince = Math.min(menuSince, performance.now());
+  Follow.likely(inMenu && screenName !== 'inventory' && (gameMapOpen || performance.now() - menuSince < 6000));
   $('mod-old').hidden = !where?.old;
   if (document.body.classList.contains('locked') && !holding) {
     // Back to playing with the mouse still on the title. Let go, to see whether the game shows a pointer.
