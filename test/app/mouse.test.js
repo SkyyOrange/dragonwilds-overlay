@@ -9,7 +9,8 @@ const { _electron } = require('playwright-core');
 const root = path.join(__dirname, '..', '..');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('minimized, the panel can be used whenever the game shows a pointer', { skip: process.platform !== 'win32' }, async (t) => {
+// The computer's own mouse and keyboard.
+function realMouse() {
   const user32 = require('koffi').load('user32.dll');
   const mouse = user32.func('void __stdcall mouse_event(uint32_t flags, int32_t x, int32_t y, uint32_t data, uintptr_t extra)');
   const key = user32.func('void __stdcall keybd_event(uint8_t key, uint8_t scan, uint32_t flags, uintptr_t extra)');
@@ -29,7 +30,20 @@ test('minimized, the panel can be used whenever the game shows a pointer', { ski
   const press = () => { mouse(2, 0, 0, 0, 0); return wait(80); };
   const release = () => { mouse(4, 0, 0, 0, 0); return wait(300); };
   const click = async (x, y) => { await move(x, y); await press(); await release(); };
+  return { width, height, move, press, release, click, key, mouse };
+}
 
+// The game is recognised by its program's name.
+function standIn(folder) {
+  const copy = path.join(folder, 'game');
+  fs.cpSync(path.dirname(require('electron')), copy, { recursive: true });
+  const exe = path.join(copy, 'RSDragonwilds-Test.exe');
+  fs.renameSync(path.join(copy, 'electron.exe'), exe);
+  return exe;
+}
+
+test('minimized, the panel can be used whenever the game shows a pointer', { skip: process.platform !== 'win32' }, async (t) => {
+  const { width, height, move, press, release, click, key, mouse } = realMouse();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
   fs.writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ onlyInGame: false, updates: false, askMod: false, mode: 'own', follow: false }));
   // What the mod would say.
@@ -38,12 +52,7 @@ test('minimized, the panel can be used whenever the game shows a pointer', { ski
   let says = 'play';
   let count = 0;
   const writing = setInterval(() => fs.writeFileSync(path.join(mod, 'position.txt'), `1000 2000 5 90 ${++count} ${says} end\n`), 100);
-  // The game is recognised by its program's name.
-  const electron = path.dirname(require('electron'));
-  const copy = path.join(folder, 'game');
-  fs.cpSync(electron, copy, { recursive: true });
-  const gameExe = path.join(copy, 'RSDragonwilds-Test.exe');
-  fs.renameSync(path.join(copy, 'electron.exe'), gameExe);
+  const gameExe = standIn(folder);
 
   const exe = process.env.APP_EXE;
   const app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: folder }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${folder}`] });
@@ -158,4 +167,73 @@ test('minimized, the panel can be used whenever the game shows a pointer', { ski
   await works('without passed on moves');
   await works('and again');
   assert.match(fs.readFileSync(path.join(mod, 'overlay-log.txt'), 'utf8'), /mod play, pointer yes/);
+});
+
+test('after Settings on the desktop, the panel expands and minimizes by mouse on the game\'s map', { skip: process.platform !== 'win32' }, async (t) => {
+  const { width, height, move, click, key } = realMouse();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  fs.writeFileSync(path.join(folder, 'settings.json'), JSON.stringify({ onlyInGame: true, updates: false, askMod: false, mode: 'game', follow: true, enabled: ['type:Iron Ore Node', 'type:Coal Node'] }));
+  const mod = path.join(folder, 'DragonwildsOverlay');
+  fs.mkdirSync(mod);
+  let says = 'none';
+  let count = 0;
+  const writing = setInterval(() => { if (says !== 'none') fs.writeFileSync(path.join(mod, 'position.txt'), `1000 2000 5 90 ${++count} ${says} end\n`); }, 100);
+  const gameExe = standIn(folder);
+  const exe = process.env.APP_EXE;
+  const app = await _electron.launch({ env: { ...process.env, LOCALAPPDATA: folder }, executablePath: exe, args: [...(exe ? [] : [root]), `--user-data-dir=${folder}`] });
+  let game;
+  t.after(async () => { clearInterval(writing); await app.close(); await game?.close(); });
+  const page = await app.firstWindow();
+  await page.waitForSelector('body[data-ready]', { state: 'attached' });
+  const shows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+  const until = async (want) => {
+    for (let i = 0; i < 60 && (await shows()) !== want; i++) await wait(100);
+    assert.strictEqual(await shows(), want);
+  };
+  const altL = async () => { key(0x12, 0, 0, 0); key(0x4c, 0, 0, 0); await wait(50); key(0x4c, 0, 2, 0); key(0x12, 0, 2, 0); await wait(300); };
+  await wait(1500);
+  await app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--settings']));
+  await page.waitForSelector('#settings[open]');
+  await wait(1000);
+  await altL();
+  await until(false);
+
+  game = await _electron.launch({ executablePath: gameExe, args: [path.join(__dirname, 'game-window.js'), `--user-data-dir=${folder}-game`, '--map'] });
+  const world = await game.firstWindow();
+  await world.evaluate(() => loaded);
+  await click(width / 2, height - 60);
+  says = 'play';
+  await until(true);
+  await page.waitForSelector('body.locked');
+  const locked = () => page.evaluate(() => document.body.classList.contains('locked'));
+  const clickFold = async (when) => {
+    const before = await locked();
+    const b = await page.evaluate(() => { const r = $('panel-fold').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await click(...b);
+    const state = JSON.stringify(await page.evaluate(() => ({ through, pointer, mouseAt, playing, inMenu, gameMapOpen, holding, body: document.body.className })));
+    console.log(`${when}: ${before} -> ${await locked()} ${state}`);
+    assert.strictEqual(await locked(), !before, `the button works ${when}: ${state}`);
+  };
+  for (const round of [1, 2, 3]) {
+    says = 'menu';
+    await world.evaluate(() => place(0.6, -2000, -2200));
+    await page.waitForSelector('body.on-map.tracking', { timeout: 20000 });
+    if (!(await locked())) await clickFold(`to begin round ${round}`);
+    await clickFold(`to expand, round ${round}`);
+    await clickFold(`to minimize, round ${round}`);
+    await click(width / 2, height - 60); // back in the game
+    // Move the map about, as a player would.
+    for (let i = 1; i <= 30; i++) { await world.evaluate((n) => place(0.6, -2000 - n * 20, -2200 - n * 10), i); await wait(30); }
+    await wait(1500);
+    await clickFold(`after moving the map, round ${round}`);
+    await clickFold(`and to minimize again, round ${round}`);
+    await move(width / 2, height - 60);
+    await world.evaluate(() => { clicks = 0; });
+    await click(width / 2, height - 80);
+    assert.strictEqual(await world.evaluate(() => clicks), 1, 'the game has the mouse');
+    await world.evaluate(() => close_());
+    says = 'play';
+    await page.waitForSelector('body:not(.on-map)');
+    await wait(1000);
+  }
 });
