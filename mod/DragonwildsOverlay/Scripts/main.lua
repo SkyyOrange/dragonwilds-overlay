@@ -1,4 +1,4 @@
--- Version 5
+-- Version 6
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -422,14 +422,95 @@ local function noteBackgrounds()
   end
 end
 
+-- ---- Things in dungeons ----------------------------------------------------------
+-- Writes things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest and anima vent, then "end".
+-- Going through everything in the game takes a moment, so one kind at a time, and only after walking a bit or waiting.
+local THINGS = {
+  { kind = "core", class = "BP_Vault_Plinth_Core_C" },
+  { kind = "chest", class = "BP_LootChest_Base_C" },
+  { kind = "vent", class = "BP_AnimaVent_C" },
+}
+local REACH = 30000 -- game units around the player. Dungeons lie further apart than they are wide.
+local WALK = 1000
+local WAIT = 30     -- seconds
+local slowest = 0
+
+-- What a vent gives, such as "Fire". One of its settings holds the data named AVD_Fire.
+local ventSetting = nil
+local function ventRune(vent)
+  local function read(name)
+    local ok, rune = pcall(function()
+      local value = vent[name]
+      return valid(value) and value:GetFName():ToString():match("^AVD_(%a+)") or nil
+    end)
+    return ok and rune or nil
+  end
+  if ventSetting then return read(ventSetting) end
+  local found = nil
+  eachProperty(vent, function(property)
+    if found or not property:IsA(PropertyTypes.ObjectProperty) then return end
+    local name = property:GetFName():ToString()
+    found = read(name)
+    if found then ventSetting = name end
+  end)
+  if not found then log("Couldn't tell which rune an anima vent gives.") end
+  return found
+end
+
+local function lookFor(thing, at)
+  local started = os.clock()
+  local rows = {}
+  for _, object in ipairs(FindAllOf(thing.class) or {}) do
+    if valid(object) then
+      local where = object:K2_GetActorLocation()
+      local out = where.X < surface[1] or where.X > surface[2] or where.Y < surface[3] or where.Y > surface[4]
+      if out and math.abs(where.X - at.X) < REACH and math.abs(where.Y - at.Y) < REACH then
+        local rune = thing.kind == "vent" and ventRune(object)
+        rows[#rows + 1] = string.format("%s %.0f %.0f %.0f", thing.kind .. (rune and "-" .. rune or ""), where.X, where.Y, where.Z)
+      end
+    end
+  end
+  thing.rows = rows
+  thing.from = { X = at.X, Y = at.Y }
+  thing.time = os.time()
+  local took = math.floor((os.clock() - started) * 1000)
+  if took >= slowest + 5 then slowest = took; log("Looking for a " .. thing.kind .. " took " .. took .. " ms") end
+  if #rows > 0 then log("Found in a dungeon: " .. thing.kind) end
+end
+
+local function updateThings(at)
+  for _, thing in ipairs(THINGS) do
+    if not thing.failed and (not thing.from or os.time() - thing.time >= WAIT
+      or math.abs(thing.from.X - at.X) + math.abs(thing.from.Y - at.Y) > WALK) then
+      local ok, problem = pcall(lookFor, thing, at)
+      if not ok then thing.failed = true; log("Looking for a " .. thing.kind .. " failed: " .. tostring(problem)) end
+      break
+    end
+  end
+  local lines = { string.format("at %.0f %.0f", at.X, at.Y) }
+  for _, thing in ipairs(THINGS) do
+    -- Say nothing before each kind was looked for, or the overlay would take the others to be gone.
+    if not thing.rows and not thing.failed then return end
+    for _, row in ipairs(thing.rows or {}) do lines[#lines + 1] = row end
+  end
+  local file = io.open(folder .. "things.txt", "w")
+  if not file then return end
+  file:write(table.concat(lines, "\n"), "\nend\n")
+  file:close()
+end
+
 local function updateDungeon(pawn)
   readWanted()
-  if not surface or gaveUp then return end
+  if not surface then return end
   local at = pawn:K2_GetActorLocation()
   local out = at.X < surface[1] or at.X > surface[2] or at.Y < surface[3] or at.Y > surface[4]
   local steady = math.abs(at.Z - lastZ) < 100 -- not falling
   lastZ = at.Z
-  if not out then below = 0; return end
+  if not out then
+    below = 0
+    for _, thing in ipairs(THINGS) do thing.from, thing.rows = nil, nil end -- the next dungeon may be another one
+    return
+  end
   below = below + 1
   -- Give the dungeon a moment to load.
   if below < 5 or not steady then return end
@@ -437,6 +518,8 @@ local function updateDungeon(pawn)
     local ok, problem = pcall(noteBackgrounds)
     if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
   end
+  if below % 4 == 0 then updateThings(at); return end -- not in the same turn as a picture
+  if gaveUp then return end
   local square = nextSquare(at)
   if not square then return end
   local ok, problem = pcall(takePicture, square, pawn, at.Z)

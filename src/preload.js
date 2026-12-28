@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('overlay', {
   onGameIcons: (fn) => ipcRenderer.on('game-icons', (_e, shown) => fn(shown)),
   dungeonList: () => ipcRenderer.invoke('dungeon:list'),
   dungeonLoad: (name) => ipcRenderer.invoke('dungeon:load', name),
+  dungeonThings: () => ipcRenderer.invoke('dungeon:things'),
+  onDungeonThings: (fn) => ipcRenderer.on('dungeon-things', (_e, list) => fn(list)),
   onDungeon: (fn) => ipcRenderer.on('dungeon', (_e, picture) => fn(picture)),
   show: () => ipcRenderer.invoke('overlay:show'),
   recipesAgain: () => ipcRenderer.invoke('recipes:again'),

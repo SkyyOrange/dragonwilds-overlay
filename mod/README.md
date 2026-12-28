@@ -5,7 +5,7 @@ This optional mod connects the overlay to the game:
 - It tells the overlay where your character is, so the minimap can follow you.
 - It puts the markers you choose on the game's own map, so they move exactly with it.
 - It tells the overlay when a menu is open, so the minimap can hide.
-- In dungeons it takes pictures of the rooms around you from above, which become the minimap's picture.
+- In dungeons it takes pictures of the rooms around you from above, which become the minimap's picture, and says where vault cores, chests and anima vents are.
 
 It works through small files in `%LOCALAPPDATA%\DragonwildsOverlay` on your computer. It doesn't change the game's files and sends nothing over the internet. The overlay works without it.
 

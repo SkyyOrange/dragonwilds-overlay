@@ -4,8 +4,8 @@
   const SMALLEST = 180;
   const LARGEST = 900;
 
-  // host: { crs, tiles, world, Mark, badgeRadius, refit, dungeonList, dungeonLoad, save } from app.js.
-  // place: { x, y, w, h, zoom, lat, lng, on, follow, dungeons, dungeonZoom }.
+  // host: { crs, tiles, world, Mark, badgeRadius, refit, dungeonList, dungeonLoad, dungeonThings, iconOf, save } from app.js.
+  // place: { x, y, w, h, zoom, lat, lng, on, follow, dungeons, things, dungeonZoom }.
   function create(host, place) {
     const box = document.getElementById('mini');
     let player = null;
@@ -23,7 +23,7 @@
       note.hidden = !note.textContent;
     }
     let inside = false; // the player is in a dungeon, or anywhere else off the surface map
-    const dungeon = Dungeon.create({ ...host, explain }, map, place);
+    const dungeon = Dungeon.create({ ...host, explain, markRadius: () => markRadius() }, map, place);
     host.tiles((value) => { trouble = value; explain(); }).addTo(map);
     const canvas = L.canvas({ padding: 0.4 });
     const layers = new Map(); // entry id -> layer
@@ -108,6 +108,7 @@
       if (r === radius) return;
       radius = r;
       for (const layer of layers.values()) layer.eachLayer((m) => m.setRadius(r));
+      dungeon.resize(r);
     }
 
     function add(entry, color, tip) {

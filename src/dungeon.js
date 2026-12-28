@@ -1,6 +1,7 @@
 // Dungeon maps for the minimap. The optional game mod takes a picture from above of each square around the player,
 // because neither the game nor the wiki has maps of the dungeons. This asks for those pictures, tidies them up and keeps them.
 // dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
+// things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest and anima vent, then "end". Written by the mod.
 // dungeon\<x>_<y>.png: written by the mod, and deleted here once read.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -119,4 +120,49 @@ function load(store, name) {
   } catch { return null; }
 }
 
-module.exports = { SQUARE, SURFACE, ask, tidy, watch, list, load };
+const NEAR = 2500; // game units. What was this close to the player and isn't reported any more is really gone.
+
+// Null while it's being written.
+function parseThings(text) {
+  const lines = text.trim().split('\n').map((l) => l.trim());
+  const at = /^at (-?\d+) (-?\d+)$/.exec(lines[0]);
+  if (!at || lines.at(-1) !== 'end') return null;
+  const things = lines.slice(1, -1).map((l) => /^((?:core|chest|vent)(?:-[A-Za-z]+)?) (-?\d+) (-?\d+) (-?\d+)$/.exec(l)).filter(Boolean)
+    .map(([, kind, x, y, z]) => [kind, Number(x), Number(y), Number(z)]);
+  return { at: [Number(at[1]), Number(at[2])], things };
+}
+
+// The game only knows what is around the player, so what was seen before stays unless it should be in sight.
+function mergeThings(known, { at, things }) {
+  const key = ([kind, ...where]) => [kind.split('-')[0], ...where.map((v) => Math.round(v / 50))].join(' ');
+  const now = new Map(known.filter(([, x, y]) => Math.hypot(x - at[0], y - at[1]) > NEAR).map((t) => [key(t), t]));
+  for (const t of things) now.set(key(t), t);
+  return [...now.values()].sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[3] - b[3]);
+}
+
+// tell(list of [kind, x, y, z]) when it changes. Returns a function that gives the list. file: where it's kept.
+function watchThings({ tell, file, folder = FOLDER }) {
+  const from = path.join(folder, 'things.txt');
+  let known = [];
+  try { known = JSON.parse(fs.readFileSync(file, 'utf8')).filter((t) => Array.isArray(t) && typeof t[0] === 'string' && t.slice(1).every(Number.isFinite)); } catch { /* the first time */ }
+  let last = null;
+  const timer = setInterval(() => {
+    let text;
+    try { text = fs.readFileSync(from, 'utf8'); } catch { return; }
+    if (text === last) return;
+    const seen = parseThings(text);
+    if (!seen) return;
+    last = text;
+    const now = mergeThings(known, seen);
+    if (JSON.stringify(now) === JSON.stringify(known)) return;
+    known = now;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(known));
+    } catch { /* still shown for now */ }
+    tell(known);
+  }, 500);
+  return { get: () => known, stop: () => clearInterval(timer) };
+}
+
+module.exports = { SQUARE, SURFACE, ask, tidy, watch, list, load, parseThings, mergeThings, watchThings };

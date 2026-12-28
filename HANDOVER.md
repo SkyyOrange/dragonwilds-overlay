@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.19.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.19.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -17,7 +17,7 @@ Version 0.19.1 is a working Electron app for Windows. It is a transparent, alway
 - **Settings by itself** (0.18.0): from the icon near the clock, only Settings and the minimap (to arrange it) show, and the mouse still reaches whatever is around them. Done, Esc or Alt+L closes it. If the list is already expanded, Settings opens next to it. `alone` in `src/main.js` and `renderer/app.js` is the window that is open by itself, `'recipes'` or `'settings'` (it was `peek` before).
 - **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
-- **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 5 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. See "How dungeon maps work". **Not yet seen working in the real game.**
+- **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 6 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. Vault cores, chests and anima vents show as icons there (0.19.2), with their own switch. See "How dungeon maps work". The owner confirmed the pictures in a real vault.
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
@@ -73,6 +73,9 @@ README.md covers how to run, test and build it.
 3. The game writes `dungeon\<x>_<y>.png`, counted in squares. `src/dungeon.js` cuts off what is left behind the end of the file, makes the picture opaque and lighter (the game saves colours as fully see-through and without the screen's gamma), makes the empty parts (one flat grey) see-through, keeps it, and deletes the original.
 4. A square is taken once more after 20 seconds, in case it was still loading, and again when the player is more than 250 units higher or lower. So there's one layer, which shows the floor the player was last on.
 5. `renderer/dungeon.js` shows what is within 10 squares and brightens all of it by the same amount.
+
+6. Every fourth turn, `updateThings` in `main.lua` looks for one kind of thing: `BP_Vault_Plinth_Core_C` (cores, on their plinths), `BP_LootChest_Base_C` (all chests come from it) and `BP_AnimaVent_C`. It looks again after 1,000 units of walking or 30 seconds, and only keeps what is off the surface map and within 30,000 units. A vent's rune comes from whichever of its settings holds data named `AVD_<rune>`. The result is `things.txt`: `at x y`, then `kind x y z` lines, then `end`.
+7. `watchThings` in `src/dungeon.js` merges that into `dungeons\things.json`. What is further than 2,500 units from the player stays when it isn't reported, because the game may not have it loaded.
 
 The square's size is in three files (`main.lua`, `src/dungeon.js`, `renderer/dungeon.js`). A unit test checks that they agree.
 
@@ -133,11 +136,14 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 - The owner pressed Ctrl+F9 in five of the game's screens on 2026-12-28. Most widgets call themselves visible all the time, but a few tell the screens apart: `WBP_Inventory_MainPanel_C`, `WBP_Inventory_EquipmentBar_C` and `WBP_HUD_Compass_C` together for the inventory, `WBP_WorldActorInventory_MainPanel_C` also there for a chest, `WBP_Panel_C` (and no compass) for a crafting bench, `WBP_Building_MainPanel_C` for the build menu, and `WBP_DominionMinimap_C` for the map. The map shares its menu with skills, quests, prayers and spells, and those can't be told apart this way, so the overlay goes by whether it recognises the map itself (`mapThere` in `renderer/app.js`). `PARTS` and `whichMenu` in `main.lua` hold the rules, and `mod-log.txt` gets a line "Screen taken for ..." for each combination seen.
 
+- **Dungeon pictures work in the real game** since 0.19.1: "It's working now" (2026-12-28), with a photo that showed rooms, rocks and the line in the right places. The photo's own counter showed 126 frames a second. On 0.19.0 only the line showed. The game overwrites each picture in place in a bigger file, so old data follows the end and the overlay refused it. The camera also looked sideways, because the pitch and roll given to `SpawnActor` seemed swapped. That's why `lookDown` turns it afterwards.
+- The wiki maps no cores or chests inside vaults, and only some vents.
 - **Dungeon maps, looked into on 2026-12-28.** The wiki has none: no map tiles, and no floor plans among its 6,854 pictures. The names of the files in the owner's game (read from the index in `RSDragonwilds-Windows.utoc`, nothing was unpacked) show one underground map, `Art/UI/Map/T_Map_Dowdun_Underground`, and none for the vaults. There are blueprints called `Gameplay/World/Dungeon/MiniMap/BP_DungeonMapBackground` and `BP_MiniMapManager`, which may be leftovers. Whether they are ever loaded isn't known: the mod writes what it finds in `mod-log.txt` as "In a dungeon, ...".
 - Forum posts about Unreal 5.6 say that pictures exported from a scene capture look black because they're fully see-through. That is why `tidy` in `src/dungeon.js` goes by the colour.
 
 ## Owner's decisions
 
+- "Any way we can add icons for vault cores and chests and anima vents?" (asked 2026-12-28 about the dungeon map). Built in 0.19.2, on by default.
 - "I've noticed you are missing dungeon & agility icons ... If I could toggle them on so I can find them would be awesome" (asked 2026-12-28). They were there, as **Vaults** and **Agility Course** in the middle of **Places**. Since 0.19.1 they are **Dungeons (vaults)** (12) and **Agility courses** (6), at the top of Places under **Dungeons and agility**, and searching for dungeon, cave or a vault's name finds them (`CLEARER` in `renderer/app.js`).
 - "Can we get the minimap to work in dungeons? to pull up their map?" (asked 2026-12-28). Built in 0.19.0 as pictures taken in the game, because there are no ready-made maps.
 
@@ -211,8 +217,9 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.19.1's dungeon pictures have not been seen in the real game.** On 0.19.0 the owner saw only the gold line (2026-12-28). The logs and four pictures from the owner's computer showed two faults. The game overwrites each picture in place in a bigger file, so old data follows the end and the overlay refused it: "unrecognised content at end of stream". And the camera looked sideways: pitch and roll seemed swapped when given to `SpawnActor`. Reading the files is confirmed with those four real pictures. Turning the camera down is not: only the stand-in has run it. `mod-log.txt` says "the camera doesn't turn down" if it still fails. Colours, transparency and the camera itself do work in the real game. If the ceiling covers the rooms, lower `ABOVE`. If the game stutters, lower `PIXELS` or take them less often.
+- **0.19.2's icons in dungeons have not been seen in the real game.** The names of the kinds come from the names of the game's files, and only the stand-in has run that part. After a walk in a vault, `mod-log.txt` should say "Found in a dungeon: core", "chest" and "vent", and how long looking took if that was slow. "Couldn't tell which rune an anima vent gives" means that all vents show the general icon. Opened chests, taken cores and empty vents still show, because how the game marks them isn't known.
 - Version 4 of the mod, only in the 0.19.0 test build, listens to `dungeon.txt`. The overlay deletes that file, so that a game not restarted yet doesn't send sideways pictures to be kept.
+- If dungeon ceilings ever cover the rooms, lower `ABOVE` in `main.lua`. If the game stutters, lower `PIXELS` or take pictures less often.
 - Places under the surface map, such as underground Dowdun Reach, still show the surface, because their coordinates fall inside it.
 - The wiki has about 375 markers inside dungeons and other places off the surface, which are still left out of `data/markers.json`. They could be shown on the dungeon pictures.
 
@@ -250,4 +257,4 @@ The repository has been public since 2026-12-26, and v0.14.1 is its first releas
 
 Everything here is now readable by anyone, so keep personal details out of code, notes, commits and pull requests. The owner merges, or tells the assistant to. Merging a higher version number sends it to everyone who uses the app, so test first.
 
-First get the owner's word on dungeon pictures in a real vault (see "Not tested or unfinished"). If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.
+First get the owner's word on the icons in a real vault (see "Not tested or unfinished"). If a screen isn't recognised, ask for a Ctrl+F9 file from normal play and one from that screen, and compare their `widget` lines and yes/no values.

@@ -39,6 +39,8 @@ for (const t of types) {
   wanted.set(t.name, list.filter(Boolean).map((f) => f.replaceAll('_', ' ')));
 }
 for (const [id, file] of Object.entries(QUEST_ICONS)) wanted.set(id, [`${file}.png`]);
+// Only shown in dungeons, where the game mod finds them.
+wanted.set('Vault Core', ['Vault Core.png']);
 
 const urls = await pictureUrls([...wanted.values()].flat());
 const files = new Map(); // file -> cell number

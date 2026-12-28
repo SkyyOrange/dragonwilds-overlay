@@ -282,6 +282,19 @@ test('dungeon pictures are asked for, made visible, kept, and only read when who
   assert.deepStrictEqual(dungeon.SURFACE, [BOUNDS.minX, BOUNDS.maxX, BOUNDS.minY, BOUNDS.maxY]);
 });
 
+test('things in dungeons are read when whole, and kept until they should be in sight and are not', () => {
+  const { parseThings, mergeThings } = require('../../src/dungeon');
+  assert.strictEqual(parseThings('at 0 0\ncore 1 2 3'), null);
+  assert.strictEqual(parseThings(''), null);
+  const first = parseThings('at -150000 100000\r\ncore -150100 100000 -40\nvent-Fire -149000 100000 0\nchest -145000 100000 0\nother 1 2 3\nend\n');
+  assert.deepStrictEqual(first.things, [['core', -150100, 100000, -40], ['vent-Fire', -149000, 100000, 0], ['chest', -145000, 100000, 0]]);
+  const known = mergeThings([], first);
+  assert.strictEqual(known.length, 3);
+  // The chest is too far away to say it's gone. The same thing isn't kept twice when it's a bit off.
+  const later = mergeThings(known, parseThings('at -150000 100000\ncore -150101 100001 -41\nend'));
+  assert.deepStrictEqual(later.map((t) => t[0]), ['core', 'chest']);
+});
+
 test('recipes are read from wiki pages, including untidy ones', async () => {
   const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
   const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}

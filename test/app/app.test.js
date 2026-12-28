@@ -391,6 +391,10 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   for (let i = 0; i < 25; i++) await stay(-60 * S + 700 + i * 90, 40 * S + 800 + i * 60, 100);
   assert.ok(!(await page.isVisible('#mini-note')));
   const pictures = '#mini-map .leaflet-dungeon-pane img';
+  const X = -60 * S;
+  const Y = 40 * S;
+  fs.writeFileSync(path.join(folder, 'things.txt'), `at ${X + 2000} ${Y + 2000}\ncore ${X + 1500} ${Y + 1300} 0\nchest ${X + 3700} ${Y + 1400} 0\nvent-Fire ${X + 3400} ${Y + 3300} 0\nvent ${X + 1500} ${Y + 3300} 0\ncore 90000 90000 0\nend\n`);
+  const things = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.title) all.push(l.options.title); }); return all.sort(); });
   assert.strictEqual(await page.locator(pictures).count(), 4);
   assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), 6);
   // The player, who is at the corner of the four, has to be there on the pictures too.
@@ -403,9 +407,16 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   }, pictures);
   assert.ok(Math.hypot(...off) < 3, `${off}`);
   assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([1-6]/);
+  await stay(-59 * S, 41 * S, 600);
+  assert.deepStrictEqual(await things(), ['Anima vent', 'Chest', 'Fire anima vent', 'Vault core']);
+  assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent'].every((n) => icons.where[n] != null)));
   await shot('dungeon');
+  await page.uncheck('#mini-things');
+  assert.deepStrictEqual(await things(), []);
+  await page.check('#mini-things');
   await stay(60000, 90000, 500);
   assert.strictEqual(await page.locator(pictures).count(), 0);
+  assert.deepStrictEqual(await things(), []);
   assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), zoom);
   // Coming back, they're still known. They can be switched off, and the mod is told.
   await stay(-60 * S + 700, 40 * S + 800, 1000);
