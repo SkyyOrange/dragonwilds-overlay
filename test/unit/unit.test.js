@@ -239,6 +239,132 @@ test('marker lists for the game are complete, limited, and clean up after themse
   assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
 });
 
+test('dungeon pictures are asked for, made visible, kept, and only read when whole', async (t) => {
+  const dungeon = require('../../src/dungeon');
+  const { PNG } = require('pngjs');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const store = path.join(folder, 'kept');
+  dungeon.ask(true, folder);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), 'on -11075 408925 -117685 302315 end\n');
+  // The game saves colours that are completely see-through. The left half has nothing in it.
+  const png = new PNG({ width: 8, height: 8 });
+  for (let i = 0; i < 64; i++) png.data.set(i % 8 >= 4 ? [4, 5, 6, 0] : [10, 10, 10, 0], i * 4);
+  const end = PNG.sync.write(png);
+  // What the game leaves behind the end.
+  const whole = Buffer.concat([end, Buffer.from('rest of an older picture'), Buffer.alloc(3000)]);
+  const put = (name, data) => fs.writeFileSync(path.join(folder, 'dungeon', name), data);
+  const got = [];
+  const notes = [];
+  const timer = dungeon.watch({ tell: (p) => got.push(p), note: (text) => notes.push(text), store, folder });
+  t.after(() => clearInterval(timer)); // or a failure would never end
+  const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(fn()); };
+  put('-59_40.png', end.subarray(0, 60));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepStrictEqual(got, []);
+  put('-59_40.png', whole);
+  await until(() => got.length === 1);
+  assert.deepStrictEqual([got[0].name, Math.round(got[0].light)], ['-59_40', 43]);
+  const kept = PNG.sync.read(fs.readFileSync(path.join(store, '-59_40.png')));
+  assert.deepStrictEqual([[...kept.data.subarray(0, 4)], [...kept.data.subarray(16, 20)]], [[0, 0, 0, 0], [39, 43, 46, 255]]);
+  // An empty one doesn't replace it.
+  put('-59_40.png', PNG.sync.write(new PNG({ width: 8, height: 8 })));
+  await until(() => !fs.readdirSync(path.join(folder, 'dungeon')).length);
+  clearInterval(timer);
+  assert.strictEqual(got.length, 1);
+  assert.deepStrictEqual(dungeon.list(store), ['-59_40']);
+  assert.deepStrictEqual({ ...dungeon.load(store, '-59_40'), gone: [] }, got[0]);
+  assert.strictEqual(dungeon.load(store, '../settings'), null);
+  assert.deepStrictEqual(dungeon.list(path.join(folder, 'none')), []);
+  // The mod, the overlay's window and this file must agree on the size of a square, and on the edges of the surface.
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+  for (const f of ['mod/DragonwildsOverlay/Scripts/main.lua', 'renderer/dungeon.js']) assert.strictEqual(Number(/SQUARE = (\d+)/.exec(read(f))[1]), dungeon.SQUARE);
+  const { BOUNDS } = await import('../../scripts/wiki-parse.mjs');
+  assert.deepStrictEqual(dungeon.SURFACE, [BOUNDS.minX, BOUNDS.maxX, BOUNDS.minY, BOUNDS.maxY]);
+});
+
+test('the map is still recognised under hundreds of icons', async () => {
+  const Track = require('../../src/track');
+  let cv = require('@techstark/opencv-js');
+  if (cv instanceof Promise) cv = await cv;
+  else if (!cv.Mat) await new Promise((done) => { cv.onRuntimeInitialized = done; });
+  // A made-up map: soft shapes with a little contrast.
+  let seed = 5;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const size = 2000;
+  const map = new cv.Mat(size, size, cv.CV_8UC1, new cv.Scalar(110));
+  for (let i = 0; i < 9000; i++) {
+    const [x, y, w, h] = [rand(size - 40), rand(size - 40), 4 + rand(30), 4 + rand(30)];
+    const c = 80 + rand(70);
+    for (let v = y; v < y + h; v++) map.data.fill(c, v * size + x, v * size + x + w);
+  }
+  const index = Track.readIndex(Track.buildIndex(cv, map));
+  const view = { scale: 1, x: -500, y: -600 };
+  const [width, height] = [960, 540];
+  const frame = new cv.Mat(height, width, cv.CV_8UC1);
+  for (let v = 0; v < height; v++) frame.data.set(map.data.subarray((v + 600) * size + 500, (v + 600) * size + 500 + width), v * width);
+  const right = (at) => !!at && Math.abs(at.scale - 1) < 0.01 && Math.hypot(at.x - view.x, at.y - view.y) < 2;
+  assert.ok(right(Track.follow(cv, index, frame, view)));
+  // Round icons with dark rims and busy pictures, much stronger than the map.
+  for (let i = 0; i < 400; i++) {
+    const [cx, cy] = [10 + rand(width - 20), 10 + rand(height - 20)];
+    for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) {
+      const d = Math.hypot(a, b);
+      if (d <= 8) frame.data[(cy + b) * width + cx + a] = d > 6.5 ? 10 : (a * 3 + b * 5) & 8 ? 250 : 30;
+    }
+  }
+  assert.ok(!right(Track.follow(cv, index, frame, view)), 'the quick look is enough, so this tests nothing');
+  assert.ok(right(Track.follow(cv, index, frame, view, 60, true)));
+  for (const m of [map, frame]) m.delete();
+});
+
+test('lower levels in dungeon pictures are told apart, and each height is kept', async (t) => {
+  const dungeon = require('../../src/dungeon');
+  const { PNG } = require('pngjs');
+  const size = 32;
+  const make = (fn) => { const p = new PNG({ width: size, height: size }); for (let i = 0; i < size * size; i++) p.data.set([...fn(i % size, Math.floor(i / size)), 0], i * 4); return p; };
+  // The left half is a room below, so it's the same from below the player's floor. On the right, that shows something else.
+  const room = (x, y) => [9 + (x * 7 + y * 3) % 5, 6 + (x + y * 5) % 4, 4];
+  const above = make((x, y) => (x < 16 ? room(x, y) : [20 + (x ^ y) % 6, 18, 12]));
+  const under = make((x, y) => (x < 16 ? room(x, y) : room(x + 3, y)));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const store = path.join(folder, 'kept');
+  dungeon.ask(true, folder);
+  fs.mkdirSync(store);
+  for (const name of ['1_2', '1_2_-900', '1_2_-420', '1_3_-500']) fs.writeFileSync(path.join(store, `${name}.png`), PNG.sync.write(above));
+  const got = [];
+  const timer = dungeon.watch({ tell: (p) => got.push(p), note() {}, store, folder });
+  t.after(() => clearInterval(timer));
+  fs.writeFileSync(path.join(folder, 'dungeon', '1_2_-500_under.png'), PNG.sync.write(under));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.strictEqual(got.length, 0); // it waits for the other one
+  fs.writeFileSync(path.join(folder, 'dungeon', '1_2_-500.png'), PNG.sync.write(above));
+  for (let i = 0; i < 100 && !got.length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.strictEqual(got[0].name, '1_2_-500');
+  assert.deepStrictEqual(got[0].gone.sort(), ['1_2', '1_2_-420']);
+  assert.deepStrictEqual(dungeon.list(store).sort(), ['1_2_-500', '1_2_-900', '1_3_-500']);
+  // The mod is told, so that it doesn't take them again.
+  assert.deepStrictEqual(fs.readFileSync(path.join(folder, 'dungeon-kept.txt'), 'utf8').trim().split('\n').sort(), ['1_2_-500', '1_2_-900', '1_3_-500', 'end']);
+  const { data } = PNG.sync.read(fs.readFileSync(path.join(store, '1_2_-500.png')));
+  const pixel = (x, y) => [...data.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+  assert.deepStrictEqual([pixel(8, 8)[3], pixel(24, 8)[3]], [254, 255]);
+  assert.ok(pixel(8, 8)[2] > pixel(8, 8)[0] && pixel(24, 8)[0] > pixel(24, 8)[2]);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'dungeon')), []);
+});
+
+test('things in dungeons are read when whole, and kept until they should be in sight and are not', () => {
+  const { parseThings, mergeThings } = require('../../src/dungeon');
+  assert.strictEqual(parseThings('at 0 0\ncore 1 2 3'), null);
+  assert.strictEqual(parseThings(''), null);
+  const first = parseThings('at -150000 100000\r\ncore -150100 100000 -40\nvent-Fire -149000 100000 0\nchest -145000 100000 0\nore-Iron -150000 100900 7\nother 1 2 3\nend\n');
+  assert.deepStrictEqual(first.things, [['core', -150100, 100000, -40], ['vent-Fire', -149000, 100000, 0], ['chest', -145000, 100000, 0], ['ore-Iron', -150000, 100900, 7]]);
+  const known = mergeThings([], first);
+  assert.strictEqual(known.length, 4);
+  // The chest is too far away to say it's gone. The same thing isn't kept twice when it's a bit off.
+  const later = mergeThings(known, parseThings('at -150000 100000\ncore -150101 100001 -41\nend'));
+  assert.deepStrictEqual(later.map((t) => t[0]), ['core', 'chest']);
+});
+
 test('recipes are read from wiki pages, including untidy ones', async () => {
   const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
   const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}

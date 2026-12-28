@@ -1,10 +1,11 @@
 // The small map: can be moved, resized and zoomed, and follows the player when their position is known.
-/* global L */
+/* global L, Dungeon */
 (function () {
   const SMALLEST = 180;
   const LARGEST = 900;
 
-  // host: { crs, tiles, world, Mark, badgeRadius, refit, save } from app.js. place: { x, y, w, h, zoom, lat, lng, on, follow }.
+  // host: { crs, tiles, world, Mark, badgeRadius, refit, dungeonList, dungeonLoad, dungeonThings, iconOf, save } from app.js.
+  // place: { x, y, w, h, zoom, lat, lng, on, follow, dungeons, things, dungeonZoom }.
   function create(host, place) {
     const box = document.getElementById('mini');
     let player = null;
@@ -16,13 +17,16 @@
     const note = document.getElementById('mini-note');
     let trouble = false;
     function explain() {
-      const off = following() && !host.world.contains([player.y, player.x]);
+      const off = following() && inside && dungeon.empty;
       note.textContent = off ? `No map here. You're in a dungeon or off the surface map.`
-        : trouble ? 'Some of the map didn\'t load. Trying again.' : '';
+        : trouble && !inside ? 'Some of the map didn\'t load. Trying again.' : '';
       note.hidden = !note.textContent;
     }
+    let inside = false; // the player is in a dungeon, or anywhere else off the surface map
     host.tiles((value) => { trouble = value; explain(); }).addTo(map);
     const canvas = L.canvas({ padding: 0.4 });
+    // It draws on the same canvas, because only the topmost one notices the mouse.
+    const dungeon = Dungeon.create({ ...host, explain, canvas, markRadius: () => markRadius() }, map, place);
     const layers = new Map(); // entry id -> layer
     let radius = 0;
 
@@ -92,7 +96,9 @@
     map.on('dragstart', () => { if (following()) setFollow(false); });
     map.on('moveend', () => {
       const c = map.getCenter();
-      Object.assign(place, { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
+      // Dungeons are small, so they have their own zoom. The place on the surface is kept to go back to.
+      if (inside) place.dungeonZoom = map.getZoom();
+      else Object.assign(place, { lat: c.lat, lng: c.lng, zoom: map.getZoom() });
       // While following, this happens many times a second and there is nothing worth keeping.
       if (!following()) host.save();
     });
@@ -103,6 +109,7 @@
       if (r === radius) return;
       radius = r;
       for (const layer of layers.values()) layer.eachLayer((m) => m.setRadius(r));
+      dungeon.resize(r);
     }
 
     function add(entry, color, tip) {
@@ -123,6 +130,15 @@
     function setPlayer(value) {
       const had = !!player;
       player = value;
+      const now = !!player && !host.world.contains([player.y, player.x]);
+      if (now !== inside) {
+        const { lat, lng, zoom, dungeonZoom } = place;
+        inside = now;
+        map.getContainer().classList.toggle('inside', inside);
+        if (!inside) map.setView([lat, lng], zoom, { animate: false });
+        else if (place.follow) map.setView([player.y, player.x], dungeonZoom, { animate: false });
+      }
+      dungeon.setPlayer(inside ? player : null);
       if (had !== !!player) showFollow();
       centreOnPlayer();
     }
@@ -148,7 +164,7 @@
     // It may have been hidden while it was laid out, and then could only be measured now.
     new ResizeObserver(() => host.refit(map)).observe(map.getContainer());
     addEventListener('resize', () => { if (!box.hidden) layout(); });
-    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, place };
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, place, dungeon };
   }
 
   window.Minimap = { create };

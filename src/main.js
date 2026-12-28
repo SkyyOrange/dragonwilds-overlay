@@ -4,6 +4,7 @@ const path = require('node:path');
 const settingsFile = require('./settings');
 const position = require('./position');
 const gamemap = require('./gamemap');
+const dungeon = require('./dungeon');
 const presence = require('./presence');
 const modinstall = require('./modinstall');
 const update = require('./update');
@@ -28,6 +29,7 @@ let browserWait; // timer while a wiki page opens
 let notice = ''; // about shortcuts that had to change, shown when the overlay opens
 let pingFrom = false; // Map was pressed in the recipe window while it was open alone
 let typing = false; // in one of our own search boxes
+let things; // vault cores, chests and vents seen in dungeons
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or what was open alone, to go back to
 let seen = null; // what presence.js last saw in front
@@ -53,11 +55,19 @@ function start() {
   createTray();
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
+  askDungeons();
+  dungeon.watch({ tell: (picture) => win.webContents.send('dungeon', picture), note, store: dungeonStore() });
+  things = dungeon.watchThings({ tell: (list) => win.webContents.send('dungeon-things', list), file: path.join(dungeonStore(), 'things.json') });
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
   checkMod().finally(() => { if (settings.updates) checkUpdate(); });
   if (away) globalShortcut.unregisterAll();
+}
+
+const dungeonStore = () => path.join(app.getPath('userData'), 'dungeons');
+function askDungeons(on = settings.mini.on && settings.mini.dungeons) {
+  try { dungeon.ask(on); if (on) dungeon.tellKept(dungeonStore()); } catch (e) { note(`couldn't ask for dungeon pictures: ${e.message}`); }
 }
 
 function createWindow() {
@@ -589,6 +599,7 @@ ipcMain.handle('settings:set', (_e, change) => {
   const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
   settings = settingsFile.clean({ ...settings, ...change, ...keys });
   settingsFile.save(settingsPath, settings);
+  if (change.mini) askDungeons();
   // Don't vanish while the setting itself is being changed.
   if (change.onlyInGame) forced = win.isVisible();
 });
@@ -615,6 +626,9 @@ ipcMain.handle('keys:set', (_e, name, key) => {
   } else settingsFile.save(settingsPath, settings);
   return { ok, key: settings[name] };
 });
+ipcMain.handle('dungeon:list', () => dungeon.list(dungeonStore()));
+ipcMain.handle('dungeon:things', () => things?.get() ?? []);
+ipcMain.handle('dungeon:load', (_e, name) => dungeon.load(dungeonStore(), name));
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.
 ipcMain.handle('mouse:through', (_e, value, after) => {
@@ -671,6 +685,7 @@ ipcMain.handle('wiki:open', (_e, page) => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (settings) askDungeons(false);
   // Take our markers off the game's map too.
   if (win) try { gamemap.send({ size: 1, pictures: [], points: [] }); } catch { /* nothing more to do */ }
 });

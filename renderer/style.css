@@ -38,6 +38,7 @@ input[type=checkbox] { accent-color: var(--gold); width: 18px; height: 18px; }
 #mini-bar { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; cursor: move; user-select: none; touch-action: none; }
 #mini-bar span { flex: 1; color: var(--dim); }
 #mini-map { flex: 1; opacity: var(--mini-alpha, 1); background: rgb(94 119 117 / var(--map-alpha, .9)); }
+#mini-map.inside { background: rgb(24 28 30 / var(--map-alpha, .9)); }
 #mini-size { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; z-index: 1000;
   background: linear-gradient(135deg, transparent 50%, var(--gold) 50%); }
 /* Hidden but still taking up room, so the map stays where it is when you start playing. */

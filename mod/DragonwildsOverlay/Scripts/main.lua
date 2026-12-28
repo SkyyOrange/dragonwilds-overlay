@@ -1,7 +1,8 @@
--- Version 3
+-- Version 10
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
--- and it puts the markers chosen in the overlay on the game's own map.
+-- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
+-- it takes pictures from above for the overlay's minimap.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.
 local UEHelpers = require("UEHelpers")
 
@@ -316,6 +317,317 @@ local function updateIcons(pawn, look)
   end
 end
 
+-- ---- Pictures of dungeons ------------------------------------------------------
+-- Dungeons are off the surface map, and no map of them was found in the game. So a camera just above the player's head, which
+-- leaves out the ceiling, looks straight down and takes a picture of each square near the player.
+-- The overlay asks for this in dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
+-- Each picture is dungeon\<x>_<y>_<z>.png, counted in squares from the middle of the world. North is up. z is the player's height.
+-- The overlay lists the ones it has in dungeon-kept.txt, with "end" at the end. Those aren't taken again, because each one costs the game a moment.
+-- Just before it comes <x>_<y>_<z>_under.png, from below the player's floor. What is the same on both is on a lower level.
+local SQUARE = 2560     -- game units, the same as in the overlay's src/dungeon.js
+local PIXELS = 256     -- on a minimap at its usual size and zoom, a square is about 150 pixels wide
+local ABOVE = 150       -- how far above the middle of the player the camera is
+local UNDER = 330       -- how far below the middle of the player the second picture is taken. Their feet are about 90 below.
+local OTHER_FLOOR = 250 -- a square is taken again when the player is this much higher or lower than every time before
+local EARLY = 20        -- looks after entering a dungeon, half a second each, in which it may still be loading
+local AGAIN = 20        -- seconds until a square that was taken early is taken a second time
+
+local surface = nil -- edges of the surface map, while pictures are wanted
+local taken = {}    -- "x_y" -> list of { z, again }, one for each height. again: when to take it once more, if ever
+local pending = nil -- { square, record }: the picture from below is saved, and this one comes next
+local drawn = nil   -- { square, record, under }: what is on target and has to be saved
+local rest = 0      -- no new picture before this time
+local below = 0     -- how many looks in a row the player has been in a dungeon
+local lastZ = 0
+local target = nil  -- what the camera draws on
+local gaveUp = false
+local longest = 0  -- ms
+
+local function readWanted()
+  local file = io.open(folder .. "dungeons.txt", "r")
+  if not file then surface = nil; return end
+  local text = file:read("a") or ""
+  file:close()
+  if text:match("^off end") then surface = nil; return end
+  local a, b, c, d = text:match("^on (-?%d+) (-?%d+) (-?%d+) (-?%d+) end")
+  -- Anything else is still being written.
+  if a then surface = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) } end
+end
+
+-- Adds what the overlay has kept from other times.
+local function readKept()
+  local file = io.open(folder .. "dungeon-kept.txt", "r")
+  if not file then return end
+  local text = file:read("a") or ""
+  file:close()
+  for x, y, z in text:gmatch("(-?%d+)_(-?%d+)_(-?%d+)") do
+    local name, there = x .. "_" .. y, false
+    taken[name] = taken[name] or {}
+    for _, record in ipairs(taken[name]) do there = there or record.z == tonumber(z) end
+    if not there then table.insert(taken[name], { z = tonumber(z) }) end
+  end
+end
+
+-- The nearest square around the player that has no good picture from about this height yet, and its old record if there is one.
+local function nextSquare(at)
+  local px, py = math.floor(at.X / SQUARE), math.floor(at.Y / SQUARE)
+  local best, bestFar, bestOld
+  for x = px - 1, px + 1 do
+    for y = py - 1, py + 1 do
+      local old = nil
+      for _, record in ipairs(taken[x .. "_" .. y] or {}) do
+        local off = math.abs(record.z - at.Z)
+        if off <= OTHER_FLOOR and (not old or off < math.abs(old.z - at.Z)) then old = record end
+      end
+      if not old or (old.again and os.time() >= old.again) then
+        local far = ((x + 0.5) * SQUARE - at.X) ^ 2 + ((y + 0.5) * SQUARE - at.Y) ^ 2
+        if not best or far < bestFar then best, bestFar, bestOld = { x, y }, far, old end
+      end
+    end
+  end
+  return best, bestOld
+end
+
+-- Turns the camera to look straight down with north, which is -Y, at the top.
+-- In 0.19.0's first test the turn given when it was made came out sideways, so it's set afterwards and checked.
+local function lookDown(camera)
+  for _, turn in ipairs({ { Pitch = -90, Yaw = -90, Roll = 0 }, { Pitch = 0, Yaw = -90, Roll = -90 } }) do
+    camera:K2_SetActorRotation(turn, true)
+    if camera:GetActorForwardVector().Z < -0.99 and camera:GetActorRightVector().X > 0.99 then return end
+  end
+  local now, ahead = camera:K2_GetActorRotation(), camera:GetActorForwardVector()
+  error(string.format("the camera doesn't turn down: pitch %.1f yaw %.1f roll %.1f, ahead %.2f %.2f %.2f",
+    now.Pitch, now.Yaw, now.Roll, ahead.X, ahead.Y, ahead.Z))
+end
+
+-- Only asks the game to draw it. It's saved half a second later by savePicture, because saving waits until the drawing is done.
+local function takePicture(square, pawn, height)
+  local world = pawn:GetWorld()
+  local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+  if not valid(target) then
+    -- 2 is one byte for each colour, which is saved as PNG.
+    target = library:CreateRenderTarget2D(world, PIXELS, PIXELS, 2, { R = 0, G = 0, B = 0, A = 1 }, false, false)
+    if not valid(target) then error("the game didn't create a picture") end
+  end
+  local camera = world:SpawnActor(StaticFindObject("/Script/Engine.SceneCapture2D"),
+    { X = (square[1] + 0.5) * SQUARE, Y = (square[2] + 0.5) * SQUARE, Z = height },
+    { Pitch = 0, Yaw = 0, Roll = 0 })
+  if not valid(camera) then error("the game didn't create a camera") end
+  local ok, problem = pcall(function()
+    lookDown(camera)
+    local lens = camera.CaptureComponent2D
+    if not valid(lens) then error("the camera has no lens") end
+    local can = {}
+    eachProperty(lens, function(property) can[property:GetFName():ToString()] = true end)
+    local function set(name, value) if can[name] then lens[name] = value end end
+    set("bCaptureEveryFrame", false)
+    set("bCaptureOnMovement", false)
+    set("ProjectionType", 1) -- no perspective
+    set("OrthoWidth", SQUARE)
+    -- These would move the edge that cuts off the ceiling.
+    set("bAutoCalculateOrthoPlanes", false)
+    set("bUpdateOrthoPlanes", false)
+    set("bUseCameraHeightAsViewTarget", false)
+    set("LODDistanceFactor", 2) -- simpler shapes, which don't show at this size
+    set("CaptureSource", 7) -- plain colours without light, because dungeons are dark
+    lens.TextureTarget = target
+    lens:HideActorComponents(pawn, true)
+    lens:CaptureScene()
+  end)
+  camera:K2_DestroyActor()
+  if not ok then error(problem, 0) end
+end
+
+local function savePicture(pawn, name)
+  if not valid(target) then error("the picture is gone") end
+  local started = os.clock()
+  StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    :ExportRenderTarget(pawn:GetWorld(), target, folder .. "dungeon", name .. ".png")
+  local ms = (os.clock() - started) * 1000
+  -- Slow computers get longer pauses, so that this never takes more than about a twentieth of the game's time.
+  rest = os.clock() + ms / 1000 * 20 - 0.5
+  if ms >= longest + 5 then
+    longest = ms
+    log(string.format("Saving a dungeon picture took %.0f ms", ms))
+  end
+end
+
+-- What the game itself has for a map here goes in the log once, in case a later version can use that instead.
+local function noteBackgrounds()
+  for _, class in ipairs({ "MapBackground", "BP_DungeonMapBackground_C", "BP_MiniMapManager_C" }) do
+    local names = {}
+    for _, object in ipairs(FindAllOf(class) or {}) do
+      if valid(object) and #names < 20 then names[#names + 1] = object:GetFullName() end
+    end
+    log("In a dungeon, " .. class .. ": " .. (#names > 0 and table.concat(names, " | ") or "none"))
+  end
+end
+
+-- ---- Things in dungeons ----------------------------------------------------------
+-- Writes things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest, anima vent and ore node, then "end".
+-- Going through everything in the game takes a moment, so one kind at a time, and only after walking a bit or waiting.
+local THINGS = {
+  { kind = "core", class = "BP_Vault_Plinth_Core_C" },
+  { kind = "chest", class = "BP_LootChest_Base_C" },
+  { kind = "vent", class = "BP_AnimaVent_C" },
+  -- How these three are related isn't known. What is found twice is only written once.
+  { kind = "ore", class = "BP_OreNode_Base_C" },
+  { kind = "ore", class = "BP_OreNode_C" },
+  { kind = "ore", class = "BP_MiningRock_Base_C" },
+}
+-- The kinds of rock to show. Bluerite is how the game spells one of its files.
+local ORES = { Bluerite = "Blurite" }
+for _, ore in ipairs({ "Adamantite", "Blurite", "Clay", "Coal", "Copper", "Gold", "Granite", "Gypsum", "Iron", "Limestone",
+  "Luminite", "Mithril", "Runite", "Sandstone", "Silver", "Tin" }) do ORES[ore] = ore end
+local REACH = 30000 -- game units around the player. Dungeons lie further apart than they are wide.
+local WALK = 1000
+local WAIT = 30     -- seconds
+local slowest = 0
+
+-- What a vent gives, such as "Fire". One of its settings holds the data named AVD_Fire.
+local ventSetting = nil
+local function ventRune(vent)
+  local function read(name)
+    local ok, rune = pcall(function()
+      local value = vent[name]
+      return valid(value) and value:GetFName():ToString():match("^AVD_(%a+)") or nil
+    end)
+    return ok and rune or nil
+  end
+  if ventSetting then return read(ventSetting) end
+  local found = nil
+  eachProperty(vent, function(property)
+    if found or not property:IsA(PropertyTypes.ObjectProperty) then return end
+    local name = property:GetFName():ToString()
+    found = read(name)
+    if found then ventSetting = name end
+  end)
+  if not found then log("Couldn't tell which rune an anima vent gives.") end
+  return found
+end
+
+-- Which ore a node gives, from a name such as BP_OreNode_Iron_Large_A1_C. Nil for other rocks, and for nodes that are hidden.
+local function oreOf(node)
+  if node.bHidden == true then return nil end
+  local name = node:GetClass():GetFName():ToString()
+  local kind = name:match("^BP_OreNode_(%a+)") or name:match("^BP_MiningRock_(%a+)")
+  if not ORES[kind] then log("A rock that isn't shown: " .. name) end
+  return ORES[kind]
+end
+
+local function lookFor(thing, at)
+  local started = os.clock()
+  local rows = {}
+  for _, object in ipairs(FindAllOf(thing.class) or {}) do
+    if valid(object) then
+      local where = object:K2_GetActorLocation()
+      local out = where.X < surface[1] or where.X > surface[2] or where.Y < surface[3] or where.Y > surface[4]
+      if out and math.abs(where.X - at.X) < REACH and math.abs(where.Y - at.Y) < REACH then
+        local gives = nil
+        if thing.kind == "vent" then gives = ventRune(object) elseif thing.kind == "ore" then gives = oreOf(object) end
+        if gives or thing.kind ~= "ore" then
+          rows[#rows + 1] = string.format("%s %.0f %.0f %.0f", thing.kind .. (gives and "-" .. gives or ""), where.X, where.Y, where.Z)
+        end
+      end
+    end
+  end
+  thing.rows = rows
+  thing.from = { X = at.X, Y = at.Y }
+  thing.time = os.time()
+  local took = math.floor((os.clock() - started) * 1000)
+  if took >= slowest + 5 then slowest = took; log("Looking for a " .. thing.kind .. " took " .. took .. " ms") end
+  if #rows > 0 then log("Found in a dungeon: " .. thing.kind .. " (" .. thing.class .. ")") end
+end
+
+local function updateThings(at)
+  for _, thing in ipairs(THINGS) do
+    if not thing.failed and (not thing.from or os.time() - thing.time >= WAIT
+      or math.abs(thing.from.X - at.X) + math.abs(thing.from.Y - at.Y) > WALK) then
+      local ok, problem = pcall(lookFor, thing, at)
+      if not ok then thing.failed = true; log("Looking for a " .. thing.kind .. " failed: " .. tostring(problem)) end
+      break
+    end
+  end
+  local lines = { string.format("at %.0f %.0f", at.X, at.Y) }
+  local written = {}
+  for _, thing in ipairs(THINGS) do
+    -- Say nothing before each kind was looked for, or the overlay would take the others to be gone.
+    if not thing.rows and not thing.failed then return end
+    for _, row in ipairs(thing.rows or {}) do
+      if not written[row] then written[row] = true; lines[#lines + 1] = row end
+    end
+  end
+  local file = io.open(folder .. "things.txt", "w")
+  if not file then return end
+  file:write(table.concat(lines, "\n"), "\nend\n")
+  file:close()
+end
+
+-- One step every half second: save the picture that was drawn in the last step, then have the next one drawn.
+local function nextPicture(pawn, at)
+  if drawn then
+    local square, record, under = drawn.square, drawn.record, drawn.under
+    drawn = nil
+    savePicture(pawn, string.format("%d_%d_%d%s", square[1], square[2], record.z, under and "_under" or ""))
+    if under then pending = { square, record }
+    else
+      local name = square[1] .. "_" .. square[2]
+      taken[name] = taken[name] or {}
+      if not record.taken then table.insert(taken[name], record) end
+      record.again = not record.taken and below < EARLY and os.time() + AGAIN or nil
+      record.taken = true
+      log("Dungeon pictures are being taken.")
+    end
+  end
+  if os.clock() < rest then return end
+  local square, record, under
+  if pending then
+    square, record = pending[1], pending[2]
+    pending = nil
+  else
+    square, record = nextSquare(at)
+    if not square then return end
+    record = record or { z = math.floor(at.Z + 0.5) }
+    under = true
+  end
+  takePicture(square, pawn, record.z + (under and -UNDER or ABOVE))
+  drawn = { square = square, record = record, under = under }
+end
+
+-- At other moments than the pictures, so that the game doesn't have to do both at once.
+local function lookForThings(pawn)
+  if surface and below >= 5 then updateThings(pawn:K2_GetActorLocation()) end
+end
+
+local function updateDungeon(pawn)
+  readWanted()
+  if not surface then return end
+  local at = pawn:K2_GetActorLocation()
+  local out = at.X < surface[1] or at.X > surface[2] or at.Y < surface[3] or at.Y > surface[4]
+  local steady = math.abs(at.Z - lastZ) < 100 -- not falling
+  lastZ = at.Z
+  if not out then
+    below = 0
+    pending, drawn = nil, nil
+    for _, thing in ipairs(THINGS) do thing.from, thing.rows = nil, nil end -- the next dungeon may be another one
+    return
+  end
+  below = below + 1
+  -- Give the dungeon a moment to load.
+  if below < 5 or not steady then return end
+  if below == 5 then
+    readKept()
+    local ok, problem = pcall(noteBackgrounds)
+    if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
+  end
+  if gaveUp then return end
+  local ok, problem = pcall(nextPicture, pawn, at)
+  if not ok then
+    gaveUp = true
+    log("Dungeon pictures failed: " .. tostring(problem))
+  end
+end
+
 -- ---- Loop ----------------------------------------------------------------------
 local turn = 0
 
@@ -329,6 +641,13 @@ local function step()
   if not ok then log("Position failed: " .. tostring(problem)) end
   ok, problem = pcall(updateIcons, pawn, turn % 5 == 0)
   if not ok then log("Icons failed: " .. tostring(problem)) end
+  if turn % 5 == 2 then
+    ok, problem = pcall(updateDungeon, pawn)
+    if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  elseif turn % 10 == 6 then
+    ok, problem = pcall(lookForThings, pawn)
+    if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  end
 end
 
 if LoopInGameThreadWithDelay then

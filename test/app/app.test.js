@@ -55,7 +55,7 @@ test('opens as an always-on-top window with nothing chosen', async () => {
 });
 
 test('search finds a resource, a mob and a quest by a person in it', async () => {
-  for (const [query, name] of [['iron ore', 'Iron Ore Node'], ['garou king', 'Garou King'], ['slopfinger', "Cook's Assistant"]]) {
+  for (const [query, name] of [['iron ore', 'Iron Ore Node'], ['garou king', 'Garou King'], ['slopfinger', "Cook's Assistant"], ['dungeon', 'Dungeons (vaults)'], ['agility', 'Agility courses'], ['takla kara', 'Dungeons (vaults)']]) {
     await page.fill('#search', query);
     const names = await page.locator('.row .name').allTextContents();
     assert.ok(names.includes(name), `${query} gave ${names}`);
@@ -74,6 +74,16 @@ test('ticking an entry draws it and hovering names it', async () => {
   await page.mouse.move(at.x, at.y);
   await page.waitForSelector('.leaflet-tooltip');
   assert.match(await page.textContent('.leaflet-tooltip'), /Garou King/);
+  // While the mouse goes through to the game, its moves may only be known from the main process.
+  await page.waitForTimeout(50); // Leaflet skips moves that come too soon after another
+  await page.mouse.move(at.x + 200, at.y + 200);
+  await page.waitForFunction(() => !document.querySelector('.leaflet-tooltip'));
+  const tell = async (x, y) => { await app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0].webContents.send('mouse', ...to, true, false), [x, y]); await page.waitForTimeout(60); };
+  await tell(at.x - 2, at.y);
+  await tell(at.x, at.y);
+  await page.waitForSelector('.leaflet-tooltip', { timeout: 2000 });
+  await tell(at.x + 150, at.y + 100);
+  await page.waitForFunction(() => !document.querySelector('.leaflet-tooltip'), null, { timeout: 2000 });
 });
 
 test('ticking something far down the list leaves the panel whole', async () => {
@@ -363,6 +373,117 @@ test('after a teleport the minimap fetches pictures again that failed, and says 
   await page.waitForTimeout(3300);
 });
 
+test('in a dungeon the minimap shows the pictures from the mod and where the player walked, and forgets neither', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  let n = 5000;
+  const stay = async (x, y, ms, z = 5) => {
+    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `${x}.0 ${y}.0 ${z}.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
+  };
+  assert.match(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), /^on /);
+  await page.click('#open-settings');
+  await stay(60000, 90000, 500);
+  const zoom = await page.evaluate(() => mini.map.getZoom());
+  // Something on the surface is drawn before the first dungeon.
+  const [px, py] = await page.evaluate(() => { const e = entries.find((x) => x.name === 'Garou King'); if (!active.has(e.id)) enable(e); return e.points[0]; });
+  await page.waitForTimeout(200);
+  // A made-up dungeon: a floor with walls around it, dark and see-through as the game might save it.
+  const { PNG } = require('pngjs');
+  const picture = (x, y) => {
+    const png = new PNG({ width: 512, height: 512 });
+    for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
+      const [u, v] = [x * 512 + i, y * 512 + j];
+      const wall = Math.min(u - 60, 960 - u, v - 90, 900 - v);
+      png.data.set(wall <= 0 ? [10, 10, 10, 0] : wall < 25 ? [25, 18, 12, 0] : (u >> 5) + (v >> 5) & 1 ? [6, 7, 9, 0] : [5, 5, 7, 0], (j * 512 + i) * 4);
+    }
+    return PNG.sync.write(png);
+  };
+  const S = 2560;
+  await stay(-60 * S + 700, 40 * S + 800, 400);
+  assert.ok(await page.isVisible('#mini-note'));
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) fs.writeFileSync(path.join(folder, 'dungeon', `${-60 + x}_${40 + y}_5.png`), picture(x, y));
+  for (let i = 0; i < 25; i++) await stay(-60 * S + 700 + i * 90, 40 * S + 800 + i * 60, 100);
+  assert.ok(!(await page.isVisible('#mini-note')));
+  const pictures = '#mini-map .leaflet-dungeon-pane img';
+  const X = -60 * S;
+  const Y = 40 * S;
+  fs.writeFileSync(path.join(folder, 'things.txt'), `at ${X + 2000} ${Y + 2000}\ncore ${X + 1500} ${Y + 1300} 0\nchest ${X + 3700} ${Y + 1400} 0\nvent-Fire ${X + 3400} ${Y + 3300} 0\nvent ${X + 1500} ${Y + 3300} 0\nore-Iron ${X + 2600} ${Y + 1300} 0\nore-Blurite ${X + 2600} ${Y + 3500} 0\nore-Granite ${X + 1500} ${Y + 2300} 0\ncore 90000 90000 0\nend\n`);
+  const things = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.title) all.push(l.options.title); }); return all.sort(); });
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), 6);
+  // The player, who is at the corner of the four, has to be there on the pictures too.
+  await stay(-59 * S, 41 * S, 400);
+  const off = await page.evaluate((s) => {
+    const p = document.querySelector('#mini-map .player').getBoundingClientRect();
+    // The one up and left of the corner. They can come in any order.
+    const i = [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).sort((a, b) => a.x + a.y - b.x - b.y)[0];
+    return [i.right - p.x - p.width / 2, i.bottom - p.y - p.height / 2];
+  }, pictures);
+  assert.ok(Math.hypot(...off) < 3, `${off}`);
+  assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([1-6]/);
+  await stay(-59 * S, 41 * S, 600);
+  assert.deepStrictEqual(await things(), ['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core']);
+  assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent', 'Blurite Ore Node'].every((n) => icons.where[n] != null)));
+  await shot('dungeon');
+  // Hovering names each of them.
+  const named = async (titles) => {
+    for (const title of titles) {
+      const spot = await page.evaluate((t) => {
+        let found = null;
+        const box = document.getElementById('mini-map').getBoundingClientRect();
+        mini.map.eachLayer((l) => {
+          if (!l.getLatLng || !l._renderer || (t && l.options.title !== t)) return;
+          const at = mini.map.latLngToContainerPoint(l.getLatLng());
+          if (at.x > 20 && at.y > 20 && at.x < box.width - 20 && at.y < box.height - 20) found ??= [box.x + at.x, box.y + at.y];
+        });
+        return found;
+      }, title);
+      assert.ok(spot, `${title} isn't on the minimap`);
+      await page.mouse.move(spot[0] + 30, spot[1] + 30);
+      await page.waitForTimeout(50);
+      await page.mouse.move(...spot);
+      await page.waitForTimeout(50);
+      await page.mouse.move(spot[0] + 1, spot[1]);
+      await page.waitForSelector('#mini-map .leaflet-tooltip', { timeout: 2000 });
+      if (title) assert.strictEqual(await page.textContent('#mini-map .leaflet-tooltip'), title);
+    }
+  };
+  await named(['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core']);
+  // Up some stairs, what was there is below. One square is known up there too.
+  fs.writeFileSync(path.join(folder, 'dungeon', '-60_40_605.png'), picture(0, 0));
+  await stay(-59 * S - 300, 41 * S - 500, 1500, 605);
+  assert.strictEqual(await page.locator(pictures).count(), 1);
+  assert.strictEqual(await page.locator('#mini-map .leaflet-dungeon-below-pane img').count(), 3);
+  assert.deepStrictEqual(await things(), ['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core'].map((n) => `${n} (below you)`));
+  await shot('dungeon-below');
+  await stay(-59 * S, 41 * S, 1500);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  assert.strictEqual(await page.locator('#mini-map .leaflet-dungeon-above-pane img').count(), 1);
+  await page.uncheck('#mini-things');
+  assert.deepStrictEqual(await things(), []);
+  await page.check('#mini-things');
+  await stay(60000, 90000, 500);
+  assert.strictEqual(await page.locator(pictures).count(), 0);
+  assert.deepStrictEqual(await things(), []);
+  assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), zoom);
+  // Up to 0.19.4, the icons on the surface had no names any more after a dungeon.
+  await stay(px + 1500, py + 1500, 500);
+  await named([null]);
+  await stay(60000, 90000, 300);
+  // Coming back, they're still known. They can be switched off, and the mod is told.
+  await stay(-60 * S + 700, 40 * S + 800, 1000);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  await page.uncheck('#mini-dungeons');
+  await stay(-60 * S + 700, 40 * S + 800, 400);
+  assert.strictEqual(await page.locator(pictures).count(), 0);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), 'off end\n');
+  await page.check('#mini-dungeons');
+  await stay(-60 * S + 700, 40 * S + 800, 600);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  await stay(60000, 90000, 500);
+  await page.click('#settings form button');
+  await page.waitForTimeout(3300);
+});
+
 test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
   await page.click('#open-settings');
   await page.check('#mini-round');
@@ -474,6 +595,28 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${lines[0].split(' ')[0]} ${lines.length - 2} ok end\n`);
   await page.waitForTimeout(500);
   assert.deepStrictEqual([await native(), await page.evaluate(() => flashes)], [true, 0]);
+  // Every icon is named, also at its edge, after a single move, and when the map moves under the mouse.
+  await page.evaluate(() => { document.body.classList.add('tracking'); overlay.lock(); });
+  await page.waitForSelector('body.locked');
+  const spots = await page.evaluate(() => {
+    const all = [...active.values()].flatMap((a) => a.layer.getLayers().map((m) => map.latLngToContainerPoint(m.getLatLng())));
+    const free = (p) => document.elementFromPoint(p.x, p.y)?.closest('#map') && all.every((q) => q === p || q.distanceTo(p) > 60);
+    return all.filter((p) => p.x > 60 && p.y > 60 && p.x < innerWidth - 60 && p.y < innerHeight - 60 && free(p)).slice(0, 4).map((p) => [p.x, p.y]);
+  });
+  assert.ok(spots.length);
+  const tips = page.locator('#map .leaflet-tooltip');
+  for (const [x, y] of spots) {
+    await page.mouse.move(x + 10, y);
+    await tips.waitFor({ timeout: 1000 });
+    assert.strictEqual(await tips.count(), 1);
+    await page.mouse.move(x + 45, y);
+    await tips.waitFor({ state: 'detached', timeout: 1000 });
+  }
+  await page.evaluate(() => map.panBy([-45, 0], { animate: false }));
+  await tips.waitFor({ timeout: 1000 });
+  await page.evaluate(() => { map.panBy([45, 0], { animate: false }); document.body.classList.remove('tracking'); });
+  await tips.waitFor({ state: 'detached', timeout: 1000 });
+  await expand();
   await page.evaluate(() => disable(extra.id));
   // The game closes, so its markers are gone and ours come back.
   clearInterval(alive);

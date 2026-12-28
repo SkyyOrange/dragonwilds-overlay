@@ -61,14 +61,36 @@ tiles().addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
 
 const Mark = L.CircleMarker.extend({
+  // On the game's own map, nameOnGameMap does this instead.
+  _containsPoint(p) { return !(this._map === map && namesOnGame()) && L.CircleMarker.prototype._containsPoint.call(this, p); },
   _updatePath() {
     const r = this._renderer;
     if (!r._drawing || this._empty()) return;
     const { x, y } = this._point;
     const picture = badge(this.options.icon, this.options.color, this.options.group, this._radius);
+    const { level } = this.options;
+    const other = level === 'above' || level === 'below'; // than the player, in a dungeon
+    r._ctx.globalAlpha = other ? 0.6 : 1;
     r._ctx.drawImage(picture, x - picture.half, y - picture.half, picture.half * 2, picture.half * 2);
+    r._ctx.globalAlpha = 1;
+    if (other) arrow(r._ctx, x + this._radius * 0.8, y + this._radius * (level === 'above' ? -0.7 : 0.7), Math.max(this._radius * 0.55, 5), level === 'above' ? -1 : 1);
   },
 });
+
+// A triangle that points up (-1) or down (1).
+function arrow(ctx, x, y, size, way) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + size * way);
+  ctx.lineTo(x - size, y - size * 0.7 * way);
+  ctx.lineTo(x + size, y - size * 0.7 * way);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#0c100d';
+  ctx.stroke();
+  ctx.fillStyle = way < 0 ? '#ffffff' : '#6fb7ff';
+  ctx.fill();
+}
 
 // ---- Icons ---------------------------------------------------------------
 let icons; // { cell, columns, where }
@@ -382,7 +404,41 @@ function checkMouse(x, y, actual) {
   else if (alone === 'settings') setThrough(!at?.closest('#settings, #mini'), actual);
   else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')), actual);
 }
-addEventListener('mousemove', (e) => { if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
+let felt = [NaN, NaN]; // where a real move last reached us
+addEventListener('mousemove', (e) => { if (e.isTrusted) felt = [e.clientX, e.clientY]; if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
+// While the mouse goes through to the game, its moves don't always reach us. The icons' names need them, so this makes up for it.
+let under = null; // what the last made-up move was over
+function feelMouse(x, y) {
+  if (Math.hypot(x - felt[0], y - felt[1]) < 3) { under = null; return; }
+  const at = document.elementFromPoint(x, y);
+  const event = (type) => new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, relatedTarget: at });
+  if (under && under !== at) under.dispatchEvent(event('mouseout'));
+  under = at;
+  at?.dispatchEvent(event('mousemove'));
+}
+// The game draws the icons on its own map, and ours are only there to be named. Theirs have another size, and Leaflet skips the last
+// of several quick mouse moves and doesn't notice the map moving under a still mouse. So this looks for the closest one itself.
+const namesOnGame = () => ['native', 'tracking', 'game'].every((c) => document.body.classList.contains(c));
+const gameTip = L.tooltip({ direction: 'top', offset: [0, -8] });
+let gameTipOf = null; // the marker that has it
+function nameOnGameMap() {
+  let best = null;
+  if (namesOnGame() && mouseAt && document.elementFromPoint(...mouseAt)?.closest('#map')) {
+    const box = map.getContainer().getBoundingClientRect();
+    const mouse = L.point(mouseAt[0] - box.x, mouseAt[1] - box.y);
+    // The game's sizes are for a screen 1080 high. A little more, because the map's place is a pixel or two off.
+    let near = (gameIconSize() / 2) * Math.max(innerHeight / 1080, 0.5) + 5;
+    for (const [id, { layer }] of active) layer.eachLayer((mark) => {
+      const d = map.latLngToContainerPoint(mark.getLatLng()).distanceTo(mouse);
+      if (d < near) { near = d; best = { mark, id }; }
+    });
+  }
+  if (best?.mark === gameTipOf) return;
+  gameTipOf = best?.mark ?? null;
+  if (!best) { gameTip.remove(); return; }
+  gameTip.setLatLng(best.mark.getLatLng()).setContent(tooltip(entries.find((e) => e.id === best.id), best.mark.point)).addTo(map);
+}
+setInterval(nameOnGameMap, 60);
 let pressedAt = -Infinity; // when a press last reached us
 addEventListener('pointerdown', () => { holding = true; pressedAt = performance.now(); }, true);
 
@@ -432,6 +488,7 @@ const showInMenu = () => {
   document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus && screenName !== 'inventory' && !mapThere);
 };
 let playerAt = null;
+let menuSince = Infinity; // when the game's screen opened
 let playing = false; // the mod is running and in a world
 
 function showPlayer(where) {
@@ -441,6 +498,9 @@ function showPlayer(where) {
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
   screenName = where?.screen ?? '';
+  // The mod can't always tell the map from other screens, so for a moment any of them may be it.
+  if (!inMenu) menuSince = Infinity; else menuSince = Math.min(menuSince, performance.now());
+  Follow.likely(inMenu && screenName !== 'inventory' && (gameMapOpen || performance.now() - menuSince < 6000));
   $('mod-old').hidden = !where?.old;
   if (document.body.classList.contains('locked') && !holding) {
     // Back to playing with the mouse still on the title. Let go, to see whether the game shows a pointer.
@@ -553,6 +613,8 @@ let sending;
 let settling = false; // the game still shows the list before this one
 let asked = ''; // the list as it was last sent, because the game takes seconds to put up a new one
 
+const gameIconSize = () => Math.round(28 * settings.markerSize);
+
 function sendToGame() {
   clearTimeout(sending);
   sending = setTimeout(async () => {
@@ -568,7 +630,7 @@ function sendToGame() {
     showNative();
     const points = list.flatMap((e, i) => e.points.map((p) => [i, p[0], p[1]]));
     const revision = await overlay.setGameIcons({
-      size: Math.round(28 * settings.markerSize),
+      size: gameIconSize(),
       pictures: list.map((e) => badge(e.icon, active.get(e.id).color, e.group, 20).toDataURL()),
       points,
     });
@@ -968,6 +1030,7 @@ async function init() {
     if (passing) holding = false; // nothing of ours can be held then
     mouseAt = [x, y];
     checkMouse(x, y, passing);
+    if (passing) feelMouse(x, y);
     if (pressed) checkPress(x, y);
   });
   overlay.onPointer((value) => {
@@ -986,15 +1049,21 @@ async function init() {
   sheet.src = '../data/icons.png';
   await sheet.decode();
   const iconFor = (e) => icons.where[e.group === 'quests' ? `quest:${e.kind === 'primary' ? 'primary' : 'secondary'}` : e.name];
-  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Merchants', 'Treasure'];
+  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Dungeons and agility', 'Places', 'Merchants', 'Treasure'];
   const quests = data.quests.map((q) => ({ ...q, group: 'quests', section: q.kind === 'primary' ? 'Main quests' : 'Side quests' }));
   const order = (e) => GROUPS.findIndex((g) => g[0] === e.group) * 100 + SECTION_ORDER.indexOf(e.section);
+  // The wiki's names for these say little to someone looking for them. The id keeps the old name, because it's saved.
+  const CLEARER = {
+    Vaults: { name: 'Dungeons (vaults)', section: 'Dungeons and agility', also: 'dragonkin vault entrance cave' },
+    'Agility Course': { name: 'Agility courses', section: 'Dungeons and agility' },
+  };
   entries = [...data.types, ...quests]
     .map((e) => ({
       ...e,
+      ...CLEARER[e.name],
       icon: iconFor(e),
       id: `${e.group === 'quests' ? 'quest' : 'type'}:${e.name}`,
-      text: [e.name, e.section, ...(e.group === 'quests' ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
+      text: [e.name, e.section, ...Object.values(CLEARER[e.name] ?? {}), ...(e.group === 'quests' || CLEARER[e.name] ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
     }))
     .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
 
@@ -1008,7 +1077,8 @@ async function init() {
 
   let saveMini;
   mini = Minimap.create({
-    crs, tiles, world: WORLD, Mark, badgeRadius, refit,
+    crs, tiles, world: WORLD, Mark, badgeRadius, refit, dungeonList: overlay.dungeonList, dungeonLoad: overlay.dungeonLoad, dungeonThings: overlay.dungeonThings,
+    iconOf: (name) => icons.where[name],
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
   // In words too: in a menu the minimap is hidden either way, so it can't show whether it's on.
@@ -1023,6 +1093,8 @@ async function init() {
   };
   showMiniState();
   $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
+  overlay.onDungeon((picture) => mini.dungeon.show(picture));
+  overlay.onDungeonThings((list) => mini.dungeon.setThings(list));
   overlay.onPosition(showPlayer);
   hasMod = data.hasMod;
   showPlayer(null);
@@ -1126,6 +1198,10 @@ async function init() {
   $('mini-round').checked = settings.mini.round;
   $('mini-menus').checked = settings.mini.hideInMenus;
   $('mini-menus').addEventListener('change', (e) => { settings.mini.hideInMenus = e.target.checked; showInMenu(); });
+  $('mini-dungeons').checked = settings.mini.dungeons;
+  $('mini-dungeons').addEventListener('change', (e) => { settings.mini.dungeons = e.target.checked; mini.dungeon.refresh(); });
+  $('mini-things').checked = settings.mini.things;
+  $('mini-things').addEventListener('change', (e) => { settings.mini.things = e.target.checked; mini.dungeon.refresh(); });
   const styleMini = () => {
     settings.mini.opacity = Number($('mini-opacity').value);
     settings.mini.round = $('mini-round').checked;
@@ -1133,7 +1209,7 @@ async function init() {
   };
   $('mini-opacity').addEventListener('input', styleMini);
   $('mini-round').addEventListener('change', styleMini);
-  for (const id of ['mini-opacity', 'mini-round', 'mini-menus']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  for (const id of ['mini-opacity', 'mini-round', 'mini-menus', 'mini-dungeons', 'mini-things']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
   $('only-in-game').checked = settings.onlyInGame;
   $('only-in-game').addEventListener('change', (e) => overlay.setSettings({ onlyInGame: e.target.checked }));
   $('native').checked = settings.native;
