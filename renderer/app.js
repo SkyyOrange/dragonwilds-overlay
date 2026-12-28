@@ -61,6 +61,8 @@ tiles().addTo(map);
 const canvas = L.canvas({ padding: 0.3 });
 
 const Mark = L.CircleMarker.extend({
+  // On the game's own map, nameOnGameMap does this instead.
+  _containsPoint(p) { return !(this._map === map && namesOnGame()) && L.CircleMarker.prototype._containsPoint.call(this, p); },
   _updatePath() {
     const r = this._renderer;
     if (!r._drawing || this._empty()) return;
@@ -414,6 +416,29 @@ function feelMouse(x, y) {
   under = at;
   at?.dispatchEvent(event('mousemove'));
 }
+// The game draws the icons on its own map, and ours are only there to be named. Theirs have another size, and Leaflet skips the last
+// of several quick mouse moves and doesn't notice the map moving under a still mouse. So this looks for the closest one itself.
+const namesOnGame = () => ['native', 'tracking', 'game'].every((c) => document.body.classList.contains(c));
+const gameTip = L.tooltip({ direction: 'top', offset: [0, -8] });
+let gameTipOf = null; // the marker that has it
+function nameOnGameMap() {
+  let best = null;
+  if (namesOnGame() && mouseAt && document.elementFromPoint(...mouseAt)?.closest('#map')) {
+    const box = map.getContainer().getBoundingClientRect();
+    const mouse = L.point(mouseAt[0] - box.x, mouseAt[1] - box.y);
+    // The game's sizes are for a screen 1080 high. A little more, because the map's place is a pixel or two off.
+    let near = (gameIconSize() / 2) * Math.max(innerHeight / 1080, 0.5) + 5;
+    for (const [id, { layer }] of active) layer.eachLayer((mark) => {
+      const d = map.latLngToContainerPoint(mark.getLatLng()).distanceTo(mouse);
+      if (d < near) { near = d; best = { mark, id }; }
+    });
+  }
+  if (best?.mark === gameTipOf) return;
+  gameTipOf = best?.mark ?? null;
+  if (!best) { gameTip.remove(); return; }
+  gameTip.setLatLng(best.mark.getLatLng()).setContent(tooltip(entries.find((e) => e.id === best.id), best.mark.point)).addTo(map);
+}
+setInterval(nameOnGameMap, 60);
 let pressedAt = -Infinity; // when a press last reached us
 addEventListener('pointerdown', () => { holding = true; pressedAt = performance.now(); }, true);
 
@@ -588,6 +613,8 @@ let sending;
 let settling = false; // the game still shows the list before this one
 let asked = ''; // the list as it was last sent, because the game takes seconds to put up a new one
 
+const gameIconSize = () => Math.round(28 * settings.markerSize);
+
 function sendToGame() {
   clearTimeout(sending);
   sending = setTimeout(async () => {
@@ -603,7 +630,7 @@ function sendToGame() {
     showNative();
     const points = list.flatMap((e, i) => e.points.map((p) => [i, p[0], p[1]]));
     const revision = await overlay.setGameIcons({
-      size: Math.round(28 * settings.markerSize),
+      size: gameIconSize(),
       pictures: list.map((e) => badge(e.icon, active.get(e.id).color, e.group, 20).toDataURL()),
       points,
     });

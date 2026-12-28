@@ -1,4 +1,4 @@
--- Version 9
+-- Version 10
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -334,7 +334,9 @@ local AGAIN = 20        -- seconds until a square that was taken early is taken 
 
 local surface = nil -- edges of the surface map, while pictures are wanted
 local taken = {}    -- "x_y" -> list of { z, again }, one for each height. again: when to take it once more, if ever
-local pending = nil -- { square, record }: the picture from below is taken, and this one comes next
+local pending = nil -- { square, record }: the picture from below is saved, and this one comes next
+local drawn = nil   -- { square, record, under }: what is on target and has to be saved
+local rest = 0      -- no new picture before this time
 local below = 0     -- how many looks in a row the player has been in a dungeon
 local lastZ = 0
 local target = nil  -- what the camera draws on
@@ -398,7 +400,8 @@ local function lookDown(camera)
     now.Pitch, now.Yaw, now.Roll, ahead.X, ahead.Y, ahead.Z))
 end
 
-local function takePicture(square, pawn, height, name)
+-- Only asks the game to draw it. It's saved half a second later by savePicture, because saving waits until the drawing is done.
+local function takePicture(square, pawn, height)
   local world = pawn:GetWorld()
   local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
   if not valid(target) then
@@ -425,21 +428,28 @@ local function takePicture(square, pawn, height, name)
     set("bAutoCalculateOrthoPlanes", false)
     set("bUpdateOrthoPlanes", false)
     set("bUseCameraHeightAsViewTarget", false)
+    set("LODDistanceFactor", 2) -- simpler shapes, which don't show at this size
     set("CaptureSource", 7) -- plain colours without light, because dungeons are dark
     lens.TextureTarget = target
     lens:HideActorComponents(pawn, true)
-    local started = os.clock()
     lens:CaptureScene()
-    local drawn = os.clock()
-    library:ExportRenderTarget(world, target, folder .. "dungeon", name .. ".png")
-    local ms = (os.clock() - started) * 1000
-    if ms >= longest + 5 then
-      longest = ms
-      log(string.format("A dungeon picture took %.0f ms, %.0f of them to save it", ms, (os.clock() - drawn) * 1000))
-    end
   end)
   camera:K2_DestroyActor()
   if not ok then error(problem, 0) end
+end
+
+local function savePicture(pawn, name)
+  if not valid(target) then error("the picture is gone") end
+  local started = os.clock()
+  StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+    :ExportRenderTarget(pawn:GetWorld(), target, folder .. "dungeon", name .. ".png")
+  local ms = (os.clock() - started) * 1000
+  -- Slow computers get longer pauses, so that this never takes more than about a twentieth of the game's time.
+  rest = os.clock() + ms / 1000 * 20 - 0.5
+  if ms >= longest + 5 then
+    longest = ms
+    log(string.format("Saving a dungeon picture took %.0f ms", ms))
+  end
 end
 
 -- What the game itself has for a map here goes in the log once, in case a later version can use that instead.
@@ -553,26 +563,35 @@ local function updateThings(at)
   file:close()
 end
 
-local function tryPicture(square, pawn, height, name)
-  local ok, problem = pcall(takePicture, square, pawn, height, name)
-  if not ok then
-    gaveUp = true
-    log("Dungeon pictures failed: " .. tostring(problem))
+-- One step every half second: save the picture that was drawn in the last step, then have the next one drawn.
+local function nextPicture(pawn, at)
+  if drawn then
+    local square, record, under = drawn.square, drawn.record, drawn.under
+    drawn = nil
+    savePicture(pawn, string.format("%d_%d_%d%s", square[1], square[2], record.z, under and "_under" or ""))
+    if under then pending = { square, record }
+    else
+      local name = square[1] .. "_" .. square[2]
+      taken[name] = taken[name] or {}
+      if not record.taken then table.insert(taken[name], record) end
+      record.again = not record.taken and below < EARLY and os.time() + AGAIN or nil
+      record.taken = true
+      log("Dungeon pictures are being taken.")
+    end
   end
-  return ok
-end
-
--- The second half of a picture, half a second after the first so that the game doesn't have to do both at once.
-local function finishPicture(pawn)
-  local square, record = pending[1], pending[2]
-  pending = nil
-  if not tryPicture(square, pawn, record.z + ABOVE, string.format("%d_%d_%d", square[1], square[2], record.z)) then return end
-  local name = square[1] .. "_" .. square[2]
-  taken[name] = taken[name] or {}
-  if not record.taken then table.insert(taken[name], record) end
-  record.again = not record.taken and below < EARLY and os.time() + AGAIN or nil
-  record.taken = true
-  log("Dungeon pictures are being taken.")
+  if os.clock() < rest then return end
+  local square, record, under
+  if pending then
+    square, record = pending[1], pending[2]
+    pending = nil
+  else
+    square, record = nextSquare(at)
+    if not square then return end
+    record = record or { z = math.floor(at.Z + 0.5) }
+    under = true
+  end
+  takePicture(square, pawn, record.z + (under and -UNDER or ABOVE))
+  drawn = { square = square, record = record, under = under }
 end
 
 -- At other moments than the pictures, so that the game doesn't have to do both at once.
@@ -589,7 +608,7 @@ local function updateDungeon(pawn)
   lastZ = at.Z
   if not out then
     below = 0
-    pending = nil
+    pending, drawn = nil, nil
     for _, thing in ipairs(THINGS) do thing.from, thing.rows = nil, nil end -- the next dungeon may be another one
     return
   end
@@ -602,12 +621,10 @@ local function updateDungeon(pawn)
     if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
   end
   if gaveUp then return end
-  if pending then finishPicture(pawn); return end
-  local square, record = nextSquare(at)
-  if not square then return end
-  record = record or { z = math.floor(at.Z + 0.5) }
-  if tryPicture(square, pawn, record.z - UNDER, string.format("%d_%d_%d_under", square[1], square[2], record.z)) then
-    pending = { square, record }
+  local ok, problem = pcall(nextPicture, pawn, at)
+  if not ok then
+    gaveUp = true
+    log("Dungeon pictures failed: " .. tostring(problem))
   end
 end
 

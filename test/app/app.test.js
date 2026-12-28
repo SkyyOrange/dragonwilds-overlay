@@ -595,6 +595,28 @@ test('the overlay stops drawing markers once the game shows them, and only then'
   fs.writeFileSync(path.join(folder, 'icons-shown.txt'), `${lines[0].split(' ')[0]} ${lines.length - 2} ok end\n`);
   await page.waitForTimeout(500);
   assert.deepStrictEqual([await native(), await page.evaluate(() => flashes)], [true, 0]);
+  // Every icon is named, also at its edge, after a single move, and when the map moves under the mouse.
+  await page.evaluate(() => { document.body.classList.add('tracking'); overlay.lock(); });
+  await page.waitForSelector('body.locked');
+  const spots = await page.evaluate(() => {
+    const all = [...active.values()].flatMap((a) => a.layer.getLayers().map((m) => map.latLngToContainerPoint(m.getLatLng())));
+    const free = (p) => document.elementFromPoint(p.x, p.y)?.closest('#map') && all.every((q) => q === p || q.distanceTo(p) > 60);
+    return all.filter((p) => p.x > 60 && p.y > 60 && p.x < innerWidth - 60 && p.y < innerHeight - 60 && free(p)).slice(0, 4).map((p) => [p.x, p.y]);
+  });
+  assert.ok(spots.length);
+  const tips = page.locator('#map .leaflet-tooltip');
+  for (const [x, y] of spots) {
+    await page.mouse.move(x + 10, y);
+    await tips.waitFor({ timeout: 1000 });
+    assert.strictEqual(await tips.count(), 1);
+    await page.mouse.move(x + 45, y);
+    await tips.waitFor({ state: 'detached', timeout: 1000 });
+  }
+  await page.evaluate(() => map.panBy([-45, 0], { animate: false }));
+  await tips.waitFor({ timeout: 1000 });
+  await page.evaluate(() => { map.panBy([45, 0], { animate: false }); document.body.classList.remove('tracking'); });
+  await tips.waitFor({ state: 'detached', timeout: 1000 });
+  await expand();
   await page.evaluate(() => disable(extra.id));
   // The game closes, so its markers are gone and ours come back.
   clearInterval(alive);
