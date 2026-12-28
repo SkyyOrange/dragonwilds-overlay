@@ -16,7 +16,7 @@ A Windows overlay for RuneScape: Dragonwilds that shows where resources, mobs an
 
    Minimized, only the bar takes clicks. Everything else goes to the game. The bar works whenever the game shows a mouse pointer, such as in the inventory, while building or on the map. While you're walking or fighting, it lets clicks through too.
 
-   The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. Right-click that icon for **Settings** and **Quit**. To always show it, turn off **Only show while I'm in the game** under Settings.
+   The overlay stays hidden on the desktop, at the game's main menu (with the [mod](mod/README.md)) and while another program is in front. To open it there anyway, click its icon near the clock. Right-click that icon for **Settings**, which opens by itself, and **Quit**. To always show it, turn off **Only show while I'm in the game** under Settings.
 
    The first time, it offers to install the optional [game mod](mod/README.md) for you.
 
@@ -47,7 +47,7 @@ Minimized, **Overlay map** leaves only the bar and the minimap. **On game map** 
 
 ### Minimap
 
-The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L): the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the list expanded it only shows there. **Minimap** at the top of the panel turns it on or off for playing. It hides itself while the game's own map is found on screen.
+The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L) or from the icon near the clock: the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the list expanded it only shows there. **Minimap** at the top of the panel turns it on or off for playing. It hides itself while the game's own map is found on screen.
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
@@ -61,7 +61,7 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the recipe. The **Found or bought** category lists the things that have no recipe.
 
-**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
+**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. Click the recipe or an ingredient to open it in the recipe window, also while minimized if the game shows a mouse pointer. **Alt+P** hides and shows the box. With the mod it hides in build mode and in menus other than the map and the inventory, which you can turn off under Settings.
 
 ### Shortcuts
 

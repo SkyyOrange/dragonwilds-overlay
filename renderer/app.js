@@ -346,7 +346,7 @@ setInterval(() => {
   const on = (name) => document.body.classList.contains(name);
   const state = [
     `minimap ${settings.mini.on ? getComputedStyle($('mini-map')).visibility === 'visible' && $('mini').offsetWidth ? 'shown' : 'hidden' : 'off'}`,
-    on('peek') ? 'recipes' : on('locked') ? 'minimized' : 'expanded',
+    alone ? alone : on('locked') ? 'minimized' : 'expanded',
     `mod ${playing ? (inMenu ? 'menu' : 'play') : 'silent'}`,
     `pointer ${pointer === null ? 'unknown' : pointer ? 'yes' : 'no'}`,
     `map ${gameMapOpen ? 'open' : 'closed'}${on('tracking') ? ' tracked' : ''}`,
@@ -359,37 +359,77 @@ setInterval(() => {
 // Over the game's map, everything except our own controls lets the mouse through to the game.
 let through = false;
 let mouseAt = null;
-let peeking = false; // only the recipe window is open, over the game
+let alone = null; // the only window that is open: 'recipes' or 'settings'
 let pointer = null; // whether the game shows a mouse pointer, or null if that isn't known
 let holding = false; // a button went down on one of our controls
 
-function setThrough(value) {
-  if (value === through) return;
+// actual: who has the mouse according to the main process, when it has just said so. If the two sides ever disagree,
+// telling it again puts that right. Otherwise the panel would be dead until the overlay is switched over.
+function setThrough(value, actual = through) {
+  if (value === through && value === actual) return;
   through = value;
   overlay.mouseThrough(value);
 }
 
-function checkMouse(x, y) {
+function checkMouse(x, y, actual) {
   if (holding) return;
   const at = document.elementFromPoint(x, y);
-  // Minimized, only the panel's title takes the mouse, and not while the game is using it to look around. Any of these
+  // Minimized, only the panel's title and the things in pinned recipes take the mouse, and not while the game is using it to look around. Any of these
   // is enough to know it isn't: the mod can miss a screen, and a game can draw its own pointer.
   const free = pointer ?? !playing;
-  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel') && (free || inMenu || gameMapOpen)));
-  else setThrough(!((!following && !peeking) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')));
+  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel, #pins button') && (free || inMenu || gameMapOpen)), actual);
+  // Settings by itself may be open over the desktop, which can still be used around it.
+  else if (alone === 'settings') setThrough(!at?.closest('#settings, #mini'), actual);
+  else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')), actual);
 }
 addEventListener('mousemove', (e) => { if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
-addEventListener('pointerdown', () => { holding = true; }, true);
+let pressedAt = -Infinity; // when a press last reached us
+addEventListener('pointerdown', () => { holding = true; pressedAt = performance.now(); }, true);
+
+// Windows saw a press. If it was on the minimized panel and never gets here, do what it would have done, because
+// otherwise only the shortcut could expand the panel again, and it couldn't be moved. This happens over the real game.
+const LATE_MS = 250;
+let press = null; // { at, x, y, button, drag, done }
+const arrived = () => pressedAt > press.at - LATE_MS;
+
+function checkPress(x, y) {
+  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button');
+  if (!on || through || !document.body.classList.contains('locked')) { press = null; return; }
+  const mine = { at: performance.now(), x, y, button: on.id !== 'panel-bar' && on };
+  press = mine;
+  setTimeout(() => {
+    if (press !== mine) return;
+    if (arrived()) { press = null; return; }
+    overlay.pressLost(on.id || on.className);
+    if (mine.button && document.body.classList.contains('locked')) mine.button.click();
+    if (mine.button || mine.done) press = null;
+  }, LATE_MS);
+}
+
+// grab starts moving the panel, and gives { move, drop }.
+function followPress(x, y, held, grab) {
+  if (!press || press.button || press.done) return;
+  if (arrived()) { press.drag?.drop(); press = null; return; } // it did get here, just late
+  if (performance.now() - press.at < 60 && held) return;
+  press.drag ??= grab(press.x, press.y);
+  press.drag.move(x, y);
+  if (held) return;
+  press.drag.drop();
+  press.done = true;
+}
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
 
 // ---- Player --------------------------------------------------------------
 const arrows = [];
 
 let hasMod = false;
+let screenName = ''; // which menu, if the mod can tell
 let inMenu = false; // or in no world at all, such as at the game's main menu
 const showInMenu = () => {
   document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
-  document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus);
+  // The map is on another page of the same menu as skills and quests, so go by whether it's really in sight.
+  const mapThere = gameMapOpen && performance.now() - lostAt < PINS_MS;
+  document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus && screenName !== 'inventory' && !mapThere);
 };
 let playerAt = null;
 let playing = false; // the mod is running and in a world
@@ -400,6 +440,7 @@ function showPlayer(where) {
   playerAt = where;
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
+  screenName = where?.screen ?? '';
   $('mod-old').hidden = !where?.old;
   if (document.body.classList.contains('locked') && !holding) {
     // Back to playing with the mouse still on the title. Let go, to see whether the game shows a pointer.
@@ -509,13 +550,20 @@ $('ping-done').addEventListener('click', donePinging);
 let sent = null; // what the mod was last asked to show: { revision, count }
 let shown = null; // its latest answer
 let sending;
+let settling = false; // the game still shows the list before this one
+let asked = ''; // the list as it was last sent, because the game takes seconds to put up a new one
 
 function sendToGame() {
   clearTimeout(sending);
   sending = setTimeout(async () => {
-    const want = settings.native && settings.mode === 'game' && visible && !aligning;
+    const want = settings.native && settings.mode === 'game' && !aligning; // also while the overlay is hidden, so they're there afterwards
     const list = want ? entries.filter((e) => active.has(e.id)) : [];
-    if (!list.length && sent && !sent.count) return;
+    const now = JSON.stringify([settings.markerSize, list.map((e) => [e.id, active.get(e.id).color])]);
+    const failed = sent && shown?.revision === sent.revision && !shown.ok;
+    if (now === asked && !(failed && list.length)) return;
+    asked = now;
+    // The mod leaves the old ones up until the new ones are there, so ours needn't fill in.
+    settling = list.length > 0 && document.body.classList.contains('native');
     sent = null;
     showNative();
     const points = list.flatMap((e, i) => e.points.map((p) => [i, p[0], p[1]]));
@@ -531,7 +579,8 @@ function sendToGame() {
 
 function showNative() {
   const answered = sent?.count > 0 && shown?.revision === sent.revision;
-  const works = playing && answered && shown.ok;
+  if (answered || (sent && !(sent.revision && sent.count))) settling = false;
+  const works = playing && (settling || (answered && shown.ok));
   document.body.classList.toggle('native', works);
   $('native-state').textContent = !settings.native || !playing ? ''
     : works ? 'The game is drawing the markers.'
@@ -562,7 +611,7 @@ function updateFollow() {
 function startOrStopPlacing(want) {
   following = want;
   document.body.classList.toggle('searching', want);
-  if (!want) { document.body.classList.remove('tracking'); if (!peeking) setThrough(false); }
+  if (!want) { loseMap(); if (!alone && !document.body.classList.contains('locked')) setThrough(false); }
   canMove(!want); // the game's map decides the view
   motion = null;
   if (!want) { hint(''); return; }
@@ -572,7 +621,9 @@ function startOrStopPlacing(want) {
 // ---- Is the game's map open? ---------------------------------------------------
 // The overlay opens and closes with it, and while hidden leaves a button on it.
 const GONE_MS = 2000; // the map can be lost for a moment while it moves
+const PINS_MS = 4000; // pinned recipes stay this long after the map was last recognised
 let gameMapOpen = false;
+let lostAt = Infinity; // when the map stopped being recognised
 let gone; // timer
 let closedAt = -Infinity; // when the mod said that the game's screen closed
 
@@ -582,21 +633,31 @@ function setGameMap(value) {
   if (value === gameMapOpen) return;
   gameMapOpen = value;
   document.body.classList.toggle('on-map', value);
+  showInMenu();
   overlay.gameMap(value);
 }
 
+// Zoomed or moved to where it isn't recognised, the map is still open. The mod says when it really closes.
+function mapGone() {
+  gone = null;
+  if (!playing || !inMenu) setGameMap(false);
+}
+
 function menuClosed() {
-  if (!gameMapOpen) return;
+  if (following) loseMap();
   closedAt = performance.now();
+  if (!gameMapOpen) return;
   setGameMap(false);
 }
 
 function seeGameMap(result) {
   if (result.error) { followFailed(result.error); return; }
   if (!result.view) {
-    if (gameMapOpen) gone ??= setTimeout(setGameMap, GONE_MS, false);
-  // A picture from just before it closed can still arrive.
-  } else if (performance.now() - closedAt > GONE_MS) setGameMap(true);
+    if (gameMapOpen) gone ??= setTimeout(mapGone, GONE_MS);
+  // A picture from just before it closed can still arrive. Opened again at once, the mod says so.
+  } else if ((inMenu && result.at > closedAt) || performance.now() - closedAt > GONE_MS) setGameMap(true);
+  lostAt = result.view ? Infinity : Math.min(lostAt, performance.now());
+  showInMenu();
   if (following) placeOnGameMap(result);
 }
 
@@ -612,13 +673,30 @@ function followFailed(message) {
 // the markers are drawn where it should be by now instead of where it was.
 const SCREEN_DELAY = 25; // ms for the screen to be captured and for our own drawing to appear
 const COAST = 90; // ms to keep going without news before settling on the last known place
+const LOST_MS = 500; // a frame that isn't recognised while the map moves is no reason to hide the markers yet
+let lost; // timer
 let motion = null; // { view, width, at, vx, vy }
 let coasting = 0;
 
+function loseMap() {
+  clearTimeout(lost);
+  lost = null;
+  motion = null;
+  document.body.classList.remove('tracking');
+  document.body.classList.toggle('searching', following);
+}
+
 function placeOnGameMap({ view, width, at }) {
-  document.body.classList.toggle('searching', !view);
-  document.body.classList.toggle('tracking', !!view);
-  if (!view) { motion = null; return; }
+  if (!view) {
+    motion = null; // stay where they are
+    if (document.body.classList.contains('tracking')) lost ??= setTimeout(loseMap, LOST_MS);
+    return;
+  }
+  if (at < closedAt) return; // from just before the game's screen closed
+  clearTimeout(lost);
+  lost = null;
+  document.body.classList.remove('searching');
+  document.body.classList.add('tracking');
   hint('');
   let vx = 0;
   let vy = 0;
@@ -835,7 +913,7 @@ function setUpPanel() {
   const save = () => overlay.setSettings({ panel: place });
 
   function layout() {
-    const min = peeking || document.body.classList.contains('locked');
+    const min = alone || document.body.classList.contains('locked');
     $('panel-fold').textContent = min ? 'Expand' : 'Minimize';
     $('panel-fold').setAttribute('aria-expanded', !min);
     if (place.x == null || place.y == null) return;
@@ -845,26 +923,31 @@ function setUpPanel() {
   }
 
   $('panel-fold').addEventListener('click', () => {
-    if (peeking) overlay.show();
+    if (alone) overlay.show();
     else if (document.body.classList.contains('locked')) overlay.open();
     else overlay.lock();
   });
+  function grab(x, y) {
+    const from = panel.getBoundingClientRect();
+    const move = (toX, toY) => {
+      place.x = Math.min(Math.max(from.x + toX - x, 0), innerWidth - from.width);
+      place.y = Math.min(Math.max(from.y + toY - y, 0), innerHeight - from.height);
+      layout();
+    };
+    return { move, drop: save };
+  }
+  overlay.onHeld((x, y, held) => followPress(x, y, held, grab));
   $('panel-bar').addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
     e.preventDefault();
-    const from = panel.getBoundingClientRect();
-    const move = (ev) => {
-      if (!ev.buttons) { stop(); return; }
-      place.x = Math.min(Math.max(from.x + ev.clientX - e.clientX, 0), innerWidth - from.width);
-      place.y = Math.min(Math.max(from.y + ev.clientY - e.clientY, 0), innerHeight - from.height);
-      layout();
-    };
+    const drag = grab(e.clientX, e.clientY);
+    const move = (ev) => { if (ev.buttons) drag.move(ev.clientX, ev.clientY); else stop(); };
     // Minimized, the window doesn't have the keyboard, and setPointerCapture doesn't hold there. It covers the
     // whole screen, so listening on all of it does the same.
     const stop = () => {
       removeEventListener('pointermove', move);
       for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, stop);
-      save();
+      drag.drop();
     };
     addEventListener('pointermove', move);
     for (const type of ['pointerup', 'pointercancel']) addEventListener(type, stop);
@@ -880,11 +963,12 @@ function setUpPanel() {
 async function init() {
   let latestLocked; // it can change while everything else is still loading
   overlay.onLocked((value) => { latestLocked = value; });
-  // Where the mouse is while it goes through to the game. Its moves usually arrive as events too, but not always.
-  overlay.onMouse((x, y) => {
-    holding = false; // nothing of ours can be held then
+  // Where the mouse is, and whether it goes through to the game. Its moves usually arrive as events too, but not always.
+  overlay.onMouse((x, y, passing, pressed) => {
+    if (passing) holding = false; // nothing of ours can be held then
     mouseAt = [x, y];
-    checkMouse(x, y);
+    checkMouse(x, y, passing);
+    if (pressed) checkPress(x, y);
   });
   overlay.onPointer((value) => {
     pointer = value;
@@ -951,19 +1035,25 @@ async function init() {
       const name = full.replace(/^(?!Chest|Buried)(.*?) \((?:node|Grim Reaper|Scorned Wilderness)\)$/, '$1');
       const entry = entries.find((e) => e.group !== 'quests' && e.points.length && [name, ...['Node', 'Deposit', 'Rock'].map((w) => `${name} ${w}`)].includes(e.name));
       return entry && (async () => {
-        const alone = peeking;
-        if (alone) await overlay.show();
+        const wasAlone = alone;
+        if (wasAlone) await overlay.show();
         showRecipes(false);
-        startPing(entry, { done: () => { if (alone) overlay.peekAgain(); else showRecipes(true); } });
+        startPing(entry, { done: () => { if (wasAlone) overlay.recipesAgain(); else showRecipes(true); } });
       });
     },
   });
   const pins = Pins.create(recipes.ways, settings.pins, {
     picture: recipes.picture,
-    open: (way) => { showRecipes(true); recipes.open(way); },
+    open: (way) => openRecipe(() => recipes.open(way)),
+    openItem: (name) => openRecipe(() => recipes.openItem(name)),
     mini: () => settings.mini, // where it will be while playing
     save: () => overlay.setSettings({ pins: settings.pins }),
   });
+  // Minimized, the recipe window opens by itself first.
+  let opening = null;
+  const openRecipe = (show) => {
+    if (document.body.classList.contains('locked')) { opening = show; overlay.recipes(); } else { showRecipes(true); show(); }
+  };
   recipes.usePins(pins);
   pins.onChange(() => { $('pins-on').checked = settings.pins.on; });
   $('pins-on').checked = settings.pins.on;
@@ -975,7 +1065,7 @@ async function init() {
     overlay.setSettings({ pins: settings.pins });
   });
   const showRecipes = (value) => {
-    if (!value && peeking) { overlay.endPeek(); return; }
+    if (!value && alone) { overlay.endAlone(); return; }
     recipes.show(value);
     $('recipes-toggle').setAttribute('aria-pressed', value);
   };
@@ -983,12 +1073,18 @@ async function init() {
     if (document.body.classList.contains('locked')) overlay.recipes();
     else showRecipes(!recipes.shown);
   });
-  overlay.onPeek((value) => {
-    peeking = value;
-    document.body.classList.toggle('peek', value);
+  overlay.onAlone((value) => {
+    alone = value;
+    document.body.classList.toggle('peek', !!value);
+    document.body.classList.toggle('settings-alone', value === 'settings');
     panel.layout();
-    recipes.show(value);
-    $('recipes-toggle').setAttribute('aria-pressed', value);
+    recipes.show(value === 'recipes');
+    if (value === 'recipes') opening?.();
+    opening = null;
+    $('recipes-toggle').setAttribute('aria-pressed', value === 'recipes');
+    if (value === 'settings') openSettings();
+    else closeSettings();
+    if (mouseAt) checkMouse(...mouseAt);
   });
 
   setMode(settings.mode);
@@ -1081,7 +1177,8 @@ async function init() {
   const panel = setUpPanel();
   $('open-settings').addEventListener('click', () => openSettings());
   overlay.onOpenSettings(() => { if (aligning) endAlign(); openSettings(); });
-  for (const b of document.querySelectorAll('#settings form')) b.addEventListener('submit', (e) => { e.preventDefault(); closeSettings(); });
+  const doneSettings = () => { if (alone === 'settings') overlay.endAlone(); else closeSettings(); };
+  document.querySelector('#settings form').addEventListener('submit', (e) => { e.preventDefault(); doneSettings(); });
   showMod(latestMod ?? data.mod);
   showUpdate(latestUpdate ?? data.update);
   $('version').textContent = data.version;
@@ -1112,7 +1209,7 @@ async function init() {
   showLocked(latestLocked ?? data.locked);
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if ($('settings').open) { closeSettings(); return; }
+    if ($('settings').open) { doneSettings(); return; }
     if (document.querySelector('dialog[open]')) return;
     if (aligning) endAlign();
     else if (recipes.shown) showRecipes(false);

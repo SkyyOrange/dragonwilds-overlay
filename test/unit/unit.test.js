@@ -212,9 +212,13 @@ test('track finds the view most matches agree on, and rejects scattered ones', (
 
 test('position lines are read only when complete and real', () => {
   const { parse } = require('../../src/position');
-  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, world: true, menu: false, old: true });
+  assert.deepStrictEqual(parse('12.5 -7.0 3.0 90.0 4 end\n'), { x: 12.5, y: -7, z: 3, yaw: 90, count: 4, world: true, menu: false, screen: 'play', old: true });
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 menu end\n').menu, true);
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').menu, false);
+  for (const name of ['inventory', 'map']) {
+    const { menu, screen } = parse(`12.5 -7.0 3.0 90.0 4 ${name} end\n`);
+    assert.deepStrictEqual([menu, screen], [true, name]);
+  }
   assert.strictEqual(parse('12.5 -7.0 3.0 90.0 4 play end\n').old, false);
   assert.strictEqual(parse('0.0 0.0 0.0 0.0 4 menu end').world, false);
   for (const bad of ['', '12.5 -7.0 3.0', '12.5 -7.0 3.0 90.0 4', 'a b c d e end']) assert.strictEqual(parse(bad), null, bad);

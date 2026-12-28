@@ -167,6 +167,9 @@ dialog h3 { font-size: 14px; margin: 16px 0 4px; color: var(--gold); }
 #key-notice button { margin-left: 4px; padding: 2px 10px; }
 /* The minimap is for playing. With the full overlay open, only Settings brings it up, to arrange it. */
 body:not(.locked):not(.peek):not(.arranging) #mini { display: none; }
+/* Opened from the icon near the clock: nothing but Settings, and the minimap to arrange. */
+.settings-alone :is(#panel, #pins), .settings-alone:not(.tracking) #map { display: none; }
+.arranging #mini :is(#mini-bar, #mini-size) { visibility: visible; }
 .arranging #mini { display: flex !important; visibility: visible !important; z-index: 1110; }
 .arranging #mini .leaflet-overlay-pane { visibility: visible !important; }
 #native-state { color: var(--dim); }
@@ -241,10 +244,11 @@ dialog form { text-align: right; margin-top: 16px; }
 .pin header { display: flex; align-items: center; gap: 6px; }
 .pin-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; text-align: left; }
 .pin small { display: block; color: var(--dim); font-size: 13px; margin: 2px 0 4px; }
-.pin p { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
-.pin p b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
+.pin-mat { display: flex; width: 100%; align-items: center; gap: 8px; margin: 3px 0; padding: 0; background: none; border: 0; text-align: left; }
+.pin-name:hover b, .pin-mat:hover span { text-decoration: underline; }
+.pin-mat b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
 /* Like the minimap: the controls go while playing, and what is left stays where it was. */
 .locked #pins-bar, .locked .unpin { visibility: hidden; }
 .locked #pin-list { border-radius: 6px; }
-.pins-in-menu.locked #pins, .tracking.locked #pins, .aligning #pins { display: none; }
+.pins-in-menu.locked #pins, .aligning #pins { display: none; }
 button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; padding: 0; }
