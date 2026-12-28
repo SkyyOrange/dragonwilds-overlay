@@ -363,6 +363,65 @@ test('after a teleport the minimap fetches pictures again that failed, and says 
   await page.waitForTimeout(3300);
 });
 
+test('in a dungeon the minimap shows the pictures from the mod and where the player walked, and forgets neither', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  let n = 5000;
+  const stay = async (x, y, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `${x}.0 ${y}.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
+  };
+  assert.match(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), /^on /);
+  await page.click('#open-settings');
+  await stay(60000, 90000, 500);
+  const zoom = await page.evaluate(() => mini.map.getZoom());
+  // A made-up dungeon: a floor with walls around it, dark and see-through as the game might save it.
+  const { PNG } = require('pngjs');
+  const picture = (x, y) => {
+    const png = new PNG({ width: 512, height: 512 });
+    for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
+      const [u, v] = [x * 512 + i, y * 512 + j];
+      const wall = Math.min(u - 60, 960 - u, v - 90, 900 - v);
+      if (wall > 0) png.data.set(wall < 25 ? [62, 56, 48, 0] : (u >> 5) + (v >> 5) & 1 ? [30, 31, 34, 0] : [25, 26, 29, 0], (j * 512 + i) * 4);
+    }
+    return PNG.sync.write(png);
+  };
+  const S = 2560;
+  await stay(-60 * S + 700, 40 * S + 800, 400);
+  assert.ok(await page.isVisible('#mini-note'));
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) fs.writeFileSync(path.join(folder, 'dungeon', `${-60 + x}_${40 + y}.png`), picture(x, y));
+  for (let i = 0; i < 25; i++) await stay(-60 * S + 700 + i * 90, 40 * S + 800 + i * 60, 100);
+  assert.ok(!(await page.isVisible('#mini-note')));
+  const pictures = '#mini-map .leaflet-dungeon-pane img';
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), 6);
+  // The player, who is at the corner of the four, has to be there on the pictures too.
+  await stay(-59 * S, 41 * S, 400);
+  const off = await page.evaluate((s) => {
+    const p = document.querySelector('#mini-map .player').getBoundingClientRect();
+    // The one up and left of the corner. They can come in any order.
+    const i = [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).sort((a, b) => a.x + a.y - b.x - b.y)[0];
+    return [i.right - p.x - p.width / 2, i.bottom - p.y - p.height / 2];
+  }, pictures);
+  assert.ok(Math.hypot(...off) < 3, `${off}`);
+  assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([2-6]/);
+  await shot('dungeon');
+  await stay(60000, 90000, 500);
+  assert.strictEqual(await page.locator(pictures).count(), 0);
+  assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), zoom);
+  // Coming back, they're still known. They can be switched off, and the mod is told.
+  await stay(-60 * S + 700, 40 * S + 800, 1000);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  await page.uncheck('#mini-dungeons');
+  await stay(-60 * S + 700, 40 * S + 800, 400);
+  assert.strictEqual(await page.locator(pictures).count(), 0);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), 'off end\n');
+  await page.check('#mini-dungeons');
+  await stay(-60 * S + 700, 40 * S + 800, 600);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  await stay(60000, 90000, 500);
+  await page.click('#settings form button');
+  await page.waitForTimeout(3300);
+});
+
 test('minimap can be round and see-through, and shortcuts can be changed or switched off', async () => {
   await page.click('#open-settings');
   await page.check('#mini-round');

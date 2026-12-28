@@ -1,7 +1,8 @@
--- Version 3
+-- Version 4
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
--- and it puts the markers chosen in the overlay on the game's own map.
+-- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
+-- it takes pictures from above for the overlay's minimap.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.
 local UEHelpers = require("UEHelpers")
 
@@ -316,6 +317,128 @@ local function updateIcons(pawn, look)
   end
 end
 
+-- ---- Pictures of dungeons ------------------------------------------------------
+-- Dungeons are off the surface map, and no map of them was found in the game. So a camera just above the player's head, which
+-- leaves out the ceiling, looks straight down and takes a picture of each square near the player.
+-- The overlay asks for this in dungeon.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
+-- Each picture is dungeon\<x>_<y>.png, counted in squares from the middle of the world. North is up.
+local SQUARE = 2560     -- game units, the same as in the overlay's src/dungeon.js
+local PIXELS = 512
+local ABOVE = 150       -- how far above the middle of the player the camera is
+local OTHER_FLOOR = 250 -- a square is taken again when the player is this much higher or lower than before
+local AGAIN = 20        -- seconds until a square is taken a second time, in case it was still loading
+
+local surface = nil -- edges of the surface map, while pictures are wanted
+local taken = {}    -- "x_y" -> { z, at, times }
+local below = 0     -- how many looks in a row the player has been in a dungeon
+local lastZ = 0
+local target = nil  -- what the camera draws on
+local gaveUp = false
+
+local function readWanted()
+  local file = io.open(folder .. "dungeon.txt", "r")
+  if not file then surface = nil; return end
+  local text = file:read("a") or ""
+  file:close()
+  if text:match("^off end") then surface = nil; return end
+  local a, b, c, d = text:match("^on (-?%d+) (-?%d+) (-?%d+) (-?%d+) end")
+  -- Anything else is still being written.
+  if a then surface = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) } end
+end
+
+-- The nearest square around the player that has no good picture yet.
+local function nextSquare(at)
+  local px, py = math.floor(at.X / SQUARE), math.floor(at.Y / SQUARE)
+  local best, bestFar
+  for x = px - 1, px + 1 do
+    for y = py - 1, py + 1 do
+      local old = taken[x .. "_" .. y]
+      if not old or math.abs(old.z - at.Z) > OTHER_FLOOR or (old.times < 2 and os.time() - old.at >= AGAIN) then
+        local far = ((x + 0.5) * SQUARE - at.X) ^ 2 + ((y + 0.5) * SQUARE - at.Y) ^ 2
+        if not best or far < bestFar then best, bestFar = { x, y }, far end
+      end
+    end
+  end
+  return best
+end
+
+local function takePicture(square, pawn, z)
+  local world = pawn:GetWorld()
+  local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
+  if not valid(target) then
+    -- 2 is one byte for each colour, which is saved as PNG.
+    target = library:CreateRenderTarget2D(world, PIXELS, PIXELS, 2, { R = 0, G = 0, B = 0, A = 1 }, false, false)
+    if not valid(target) then error("the game didn't create a picture") end
+  end
+  local camera = world:SpawnActor(StaticFindObject("/Script/Engine.SceneCapture2D"),
+    { X = (square[1] + 0.5) * SQUARE, Y = (square[2] + 0.5) * SQUARE, Z = z + ABOVE },
+    { Pitch = -90, Yaw = -90, Roll = 0 })
+  if not valid(camera) then error("the game didn't create a camera") end
+  local ok, problem = pcall(function()
+    local lens = camera.CaptureComponent2D
+    if not valid(lens) then error("the camera has no lens") end
+    local can = {}
+    eachProperty(lens, function(property) can[property:GetFName():ToString()] = true end)
+    local function set(name, value) if can[name] then lens[name] = value end end
+    set("bCaptureEveryFrame", false)
+    set("bCaptureOnMovement", false)
+    set("ProjectionType", 1) -- no perspective
+    set("OrthoWidth", SQUARE)
+    -- These would move the edge that cuts off the ceiling.
+    set("bAutoCalculateOrthoPlanes", false)
+    set("bUpdateOrthoPlanes", false)
+    set("bUseCameraHeightAsViewTarget", false)
+    set("CaptureSource", 7) -- plain colours without light, because dungeons are dark
+    lens.TextureTarget = target
+    lens:HideActorComponents(pawn, true)
+    lens:CaptureScene()
+    library:ExportRenderTarget(world, target, folder .. "dungeon", square[1] .. "_" .. square[2] .. ".png")
+  end)
+  camera:K2_DestroyActor()
+  if not ok then error(problem, 0) end
+end
+
+-- What the game itself has for a map here goes in the log once, in case a later version can use that instead.
+local function noteBackgrounds()
+  for _, class in ipairs({ "MapBackground", "BP_DungeonMapBackground_C", "BP_MiniMapManager_C" }) do
+    local names = {}
+    for _, object in ipairs(FindAllOf(class) or {}) do
+      if valid(object) and #names < 20 then names[#names + 1] = object:GetFullName() end
+    end
+    log("In a dungeon, " .. class .. ": " .. (#names > 0 and table.concat(names, " | ") or "none"))
+  end
+end
+
+local function updateDungeon(pawn)
+  readWanted()
+  if not surface or gaveUp then return end
+  local at = pawn:K2_GetActorLocation()
+  local out = at.X < surface[1] or at.X > surface[2] or at.Y < surface[3] or at.Y > surface[4]
+  local steady = math.abs(at.Z - lastZ) < 100 -- not falling
+  lastZ = at.Z
+  if not out then below = 0; return end
+  below = below + 1
+  -- Give the dungeon a moment to load.
+  if below < 5 or not steady then return end
+  if below == 5 then
+    local ok, problem = pcall(noteBackgrounds)
+    if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
+  end
+  local square = nextSquare(at)
+  if not square then return end
+  local ok, problem = pcall(takePicture, square, pawn, at.Z)
+  if not ok then
+    gaveUp = true
+    log("Dungeon pictures failed: " .. tostring(problem))
+    return
+  end
+  local name = square[1] .. "_" .. square[2]
+  local old = taken[name]
+  local again = old and math.abs(old.z - at.Z) <= OTHER_FLOOR
+  taken[name] = { z = at.Z, at = os.time(), times = again and old.times + 1 or 1 }
+  log("Dungeon pictures are being taken.")
+end
+
 -- ---- Loop ----------------------------------------------------------------------
 local turn = 0
 
@@ -329,6 +452,10 @@ local function step()
   if not ok then log("Position failed: " .. tostring(problem)) end
   ok, problem = pcall(updateIcons, pawn, turn % 5 == 0)
   if not ok then log("Icons failed: " .. tostring(problem)) end
+  if turn % 5 == 2 then
+    ok, problem = pcall(updateDungeon, pawn)
+    if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  end
 end
 
 if LoopInGameThreadWithDelay then

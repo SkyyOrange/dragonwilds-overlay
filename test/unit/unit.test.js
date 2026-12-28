@@ -239,6 +239,46 @@ test('marker lists for the game are complete, limited, and clean up after themse
   assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
 });
 
+test('dungeon pictures are asked for, made visible, kept, and only read when whole', async () => {
+  const dungeon = require('../../src/dungeon');
+  const { PNG } = require('pngjs');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const store = path.join(folder, 'kept');
+  dungeon.ask(true, folder);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), 'on -11075 408925 -117685 302315 end\n');
+  // The game saves colours that are completely see-through. The left half has nothing in it.
+  const png = new PNG({ width: 8, height: 8 });
+  for (let i = 0; i < 64; i++) if (i % 8 >= 4) png.data.set([40, 50, 60, 0], i * 4);
+  const whole = PNG.sync.write(png);
+  const put = (name, data) => fs.writeFileSync(path.join(folder, 'dungeon', name), data);
+  const got = [];
+  const notes = [];
+  const timer = dungeon.watch({ tell: (p) => got.push(p), note: (t) => notes.push(t), store, folder });
+  const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(fn()); };
+  put('-59_40.png', whole.subarray(0, 60));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepStrictEqual(got, []);
+  put('-59_40.png', whole);
+  await until(() => got.length === 1);
+  assert.deepStrictEqual([got[0].name, got[0].light], ['-59_40', 50]);
+  const kept = PNG.sync.read(fs.readFileSync(path.join(store, '-59_40.png')));
+  assert.deepStrictEqual([[...kept.data.subarray(0, 4)], [...kept.data.subarray(16, 20)]], [[0, 0, 0, 0], [40, 50, 60, 255]]);
+  // An empty one doesn't replace it.
+  put('-59_40.png', PNG.sync.write(new PNG({ width: 8, height: 8 })));
+  await until(() => !fs.readdirSync(path.join(folder, 'dungeon')).length);
+  clearInterval(timer);
+  assert.strictEqual(got.length, 1);
+  assert.deepStrictEqual(dungeon.list(store), ['-59_40']);
+  assert.deepStrictEqual(dungeon.load(store, '-59_40'), got[0]);
+  assert.strictEqual(dungeon.load(store, '../settings'), null);
+  assert.deepStrictEqual(dungeon.list(path.join(folder, 'none')), []);
+  // The mod, the overlay's window and this file must agree on the size of a square, and on the edges of the surface.
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+  for (const f of ['mod/DragonwildsOverlay/Scripts/main.lua', 'renderer/dungeon.js']) assert.strictEqual(Number(/SQUARE = (\d+)/.exec(read(f))[1]), dungeon.SQUARE);
+  const { BOUNDS } = await import('../../scripts/wiki-parse.mjs');
+  assert.deepStrictEqual(dungeon.SURFACE, [BOUNDS.minX, BOUNDS.maxX, BOUNDS.minY, BOUNDS.maxY]);
+});
+
 test('recipes are read from wiki pages, including untidy ones', async () => {
   const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
   const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}

@@ -1008,7 +1008,7 @@ async function init() {
 
   let saveMini;
   mini = Minimap.create({
-    crs, tiles, world: WORLD, Mark, badgeRadius, refit,
+    crs, tiles, world: WORLD, Mark, badgeRadius, refit, dungeonList: overlay.dungeonList, dungeonLoad: overlay.dungeonLoad,
     save: () => { clearTimeout(saveMini); saveMini = setTimeout(() => overlay.setSettings({ mini: settings.mini }), 400); },
   }, settings.mini);
   // In words too: in a menu the minimap is hidden either way, so it can't show whether it's on.
@@ -1023,6 +1023,7 @@ async function init() {
   };
   showMiniState();
   $('mini-toggle').addEventListener('click', () => showMini(!settings.mini.on));
+  overlay.onDungeon((picture) => mini.dungeon.show(picture));
   overlay.onPosition(showPlayer);
   hasMod = data.hasMod;
   showPlayer(null);
@@ -1126,6 +1127,8 @@ async function init() {
   $('mini-round').checked = settings.mini.round;
   $('mini-menus').checked = settings.mini.hideInMenus;
   $('mini-menus').addEventListener('change', (e) => { settings.mini.hideInMenus = e.target.checked; showInMenu(); });
+  $('mini-dungeons').checked = settings.mini.dungeons;
+  $('mini-dungeons').addEventListener('change', (e) => { settings.mini.dungeons = e.target.checked; mini.dungeon.refresh(); });
   const styleMini = () => {
     settings.mini.opacity = Number($('mini-opacity').value);
     settings.mini.round = $('mini-round').checked;
@@ -1133,7 +1136,7 @@ async function init() {
   };
   $('mini-opacity').addEventListener('input', styleMini);
   $('mini-round').addEventListener('change', styleMini);
-  for (const id of ['mini-opacity', 'mini-round', 'mini-menus']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  for (const id of ['mini-opacity', 'mini-round', 'mini-menus', 'mini-dungeons']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
   $('only-in-game').checked = settings.onlyInGame;
   $('only-in-game').addEventListener('change', (e) => overlay.setSettings({ onlyInGame: e.target.checked }));
   $('native').checked = settings.native;
