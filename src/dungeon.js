@@ -1,6 +1,6 @@
 // Dungeon maps for the minimap. The optional game mod takes a picture from above of each square around the player,
 // because neither the game nor the wiki has maps of the dungeons. This asks for those pictures, tidies them up and keeps them.
-// dungeon.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
+// dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
 // dungeon\<x>_<y>.png: written by the mod, and deleted here once read.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,21 +15,55 @@ const NAME = /^-?\d+_-?\d+$/;
 function ask(on, folder = FOLDER) {
   // The mod can't create folders.
   fs.mkdirSync(path.join(folder, 'dungeon'), { recursive: true });
-  fs.writeFileSync(path.join(folder, 'dungeon.txt'), on ? `on ${SURFACE.join(' ')} end\n` : 'off end\n');
+  // Version 4 of the mod goes by this name and takes its pictures sideways. It may run until the game is restarted.
+  fs.rmSync(path.join(folder, 'dungeon.txt'), { force: true });
+  fs.writeFileSync(path.join(folder, 'dungeons.txt'), on ? `on ${SURFACE.join(' ')} end\n` : 'off end\n');
 }
 
-// The game may save every pixel as see-through, so go by the colour: pure black is where there is nothing.
-// filled: the part of the picture with something in it. light: how bright that is, from 0 to 255.
+// The game writes each picture over the last one in a bigger file, so anything can follow the end. Null while it isn't all there.
+function wholePng(buffer) {
+  for (let at = 8; at + 12 <= buffer.length;) {
+    const next = at + 12 + buffer.readUInt32BE(at);
+    if (next > buffer.length) return null;
+    if (buffer.toString('latin1', at + 4, at + 8) === 'IEND') return buffer.subarray(0, next);
+    at = next;
+  }
+  return null;
+}
+
+// The game counts light evenly and screens don't, which makes its colours look far too dark.
+const LIGHTER = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * (v / 255) ** (1 / 2.2)));
+
+// The game saves every pixel as see-through, so go by the colour. Where there is nothing, it's black or one flat grey.
+// filled: the part of the picture with something in it.
 function tidy(png) {
-  const { data } = png;
+  const { data, width, height } = png;
+  const at = (x, y) => data.readUInt32BE((y * width + x) * 4) >>> 8;
+  const empty = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const c = at(x, y);
+    const grey = (c >> 16) === (c & 255) && ((c >> 8) & 255) === (c & 255);
+    // At the edge of the empty part, only one neighbour on each axis has the same grey.
+    const flat = grey && ((x > 0 && at(x - 1, y) === c) || (x < width - 1 && at(x + 1, y) === c))
+      && ((y > 0 && at(x, y - 1) === c) || (y < height - 1 && at(x, y + 1) === c));
+    if (c === 0 || flat) empty[y * width + x] = 1;
+  }
+  let filled = 0;
+  for (let i = 0; i < empty.length; i++) {
+    if (empty[i]) { data.fill(0, i * 4, i * 4 + 4); continue; }
+    filled++;
+    for (let k = 0; k < 3; k++) data[i * 4 + k] = LIGHTER[data[i * 4 + k]];
+    data[i * 4 + 3] = 255;
+  }
+  return filled / empty.length;
+}
+
+// How bright what is in a tidy picture is, from 0 to 255.
+function brightness({ data }) {
   let filled = 0;
   let sum = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const total = data[i] + data[i + 1] + data[i + 2];
-    data[i + 3] = total > 3 ? 255 : 0;
-    if (total > 3) { filled++; sum += total / 3; }
-  }
-  return { filled: filled / (data.length / 4), light: filled ? sum / filled : 0 };
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3]) { filled++; sum += (data[i] + data[i + 1] + data[i + 2]) / 3; }
+  return filled ? sum / filled : 0;
 }
 
 const asUrl = (buffer) => `data:image/png;base64,${buffer.toString('base64')}`;
@@ -47,8 +81,11 @@ function watch({ tell, note, store, folder = FOLDER }) {
     const full = path.join(from, file);
     const name = file.slice(0, -4);
     try {
-      const png = PNG.sync.read(fs.readFileSync(full));
-      const { filled, light } = tidy(png);
+      const raw = wholePng(fs.readFileSync(full));
+      if (!raw) throw new Error('it has no end');
+      const png = PNG.sync.read(raw);
+      const filled = tidy(png);
+      const light = brightness(png);
       note(`dungeon picture ${name}: ${Math.round(filled * 100)}% filled, light ${Math.round(light)}`);
       // An empty one says nothing, and may only not have loaded yet, so keep what there was.
       if (filled >= 0.01) {
@@ -65,7 +102,7 @@ function watch({ tell, note, store, folder = FOLDER }) {
       note(`dungeon picture ${name} can't be used: ${e.message}`);
     }
     tries.delete(file);
-    fs.rmSync(full, { force: true });
+    try { fs.rmSync(full, { force: true }); } catch { /* the game has it open, so next time */ }
   }, 200);
 }
 
@@ -78,7 +115,7 @@ function load(store, name) {
   if (typeof name !== 'string' || !NAME.test(name)) return null;
   try {
     const buffer = fs.readFileSync(path.join(store, `${name}.png`));
-    return { name, url: asUrl(buffer), light: tidy(PNG.sync.read(buffer)).light };
+    return { name, url: asUrl(buffer), light: brightness(PNG.sync.read(buffer)) };
   } catch { return null; }
 }
 

@@ -239,30 +239,33 @@ test('marker lists for the game are complete, limited, and clean up after themse
   assert.strictEqual(gamemap.parseShown('12 3 ok'), null);
 });
 
-test('dungeon pictures are asked for, made visible, kept, and only read when whole', async () => {
+test('dungeon pictures are asked for, made visible, kept, and only read when whole', async (t) => {
   const dungeon = require('../../src/dungeon');
   const { PNG } = require('pngjs');
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
   const store = path.join(folder, 'kept');
   dungeon.ask(true, folder);
-  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), 'on -11075 408925 -117685 302315 end\n');
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), 'on -11075 408925 -117685 302315 end\n');
   // The game saves colours that are completely see-through. The left half has nothing in it.
   const png = new PNG({ width: 8, height: 8 });
-  for (let i = 0; i < 64; i++) if (i % 8 >= 4) png.data.set([40, 50, 60, 0], i * 4);
-  const whole = PNG.sync.write(png);
+  for (let i = 0; i < 64; i++) png.data.set(i % 8 >= 4 ? [4, 5, 6, 0] : [10, 10, 10, 0], i * 4);
+  const end = PNG.sync.write(png);
+  // What the game leaves behind the end.
+  const whole = Buffer.concat([end, Buffer.from('rest of an older picture'), Buffer.alloc(3000)]);
   const put = (name, data) => fs.writeFileSync(path.join(folder, 'dungeon', name), data);
   const got = [];
   const notes = [];
-  const timer = dungeon.watch({ tell: (p) => got.push(p), note: (t) => notes.push(t), store, folder });
+  const timer = dungeon.watch({ tell: (p) => got.push(p), note: (text) => notes.push(text), store, folder });
+  t.after(() => clearInterval(timer)); // or a failure would never end
   const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(fn()); };
-  put('-59_40.png', whole.subarray(0, 60));
+  put('-59_40.png', end.subarray(0, 60));
   await new Promise((r) => setTimeout(r, 500));
   assert.deepStrictEqual(got, []);
   put('-59_40.png', whole);
   await until(() => got.length === 1);
-  assert.deepStrictEqual([got[0].name, got[0].light], ['-59_40', 50]);
+  assert.deepStrictEqual([got[0].name, Math.round(got[0].light)], ['-59_40', 43]);
   const kept = PNG.sync.read(fs.readFileSync(path.join(store, '-59_40.png')));
-  assert.deepStrictEqual([[...kept.data.subarray(0, 4)], [...kept.data.subarray(16, 20)]], [[0, 0, 0, 0], [40, 50, 60, 255]]);
+  assert.deepStrictEqual([[...kept.data.subarray(0, 4)], [...kept.data.subarray(16, 20)]], [[0, 0, 0, 0], [39, 43, 46, 255]]);
   // An empty one doesn't replace it.
   put('-59_40.png', PNG.sync.write(new PNG({ width: 8, height: 8 })));
   await until(() => !fs.readdirSync(path.join(folder, 'dungeon')).length);

@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.19.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.19.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -17,7 +17,7 @@ Version 0.19.0 is a working Electron app for Windows. It is a transparent, alway
 - **Settings by itself** (0.18.0): from the icon near the clock, only Settings and the minimap (to arrange it) show, and the mouse still reaches whatever is around them. Done, Esc or Alt+L closes it. If the list is already expanded, Settings opens next to it. `alone` in `src/main.js` and `renderer/app.js` is the window that is open by itself, `'recipes'` or `'settings'` (it was `peek` before).
 - **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
-- **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 4 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. See "How dungeon maps work". **Not yet seen working in the real game.**
+- **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 5 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. See "How dungeon maps work". **Not yet seen working in the real game.**
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
@@ -68,9 +68,9 @@ README.md covers how to run, test and build it.
 
 ### How dungeon maps work
 
-1. The overlay writes `dungeon.txt` next to `position.txt`: `on minX maxX minY maxY end` (the edges of the surface map) or `off end`. It says `off` when the overlay closes, or the minimap or the setting is off.
-2. When the player has been outside those edges for about 2.5 seconds and isn't falling, `updateDungeon` in `main.lua` takes at most two pictures a second of the 3 by 3 squares around them. A square is 2,560 game units and 512 pixels. A `SceneCapture2D` 150 units above the player's middle looks straight down without perspective, so the ceiling, being behind it, is left out. It captures plain colours without light (`CaptureSource` 7).
-3. The game writes `dungeon\<x>_<y>.png`, counted in squares. `src/dungeon.js` reads it, makes it opaque (the game may save colours as fully see-through), makes pure black see-through, keeps it, and deletes the original.
+1. The overlay writes `dungeons.txt` next to `position.txt`: `on minX maxX minY maxY end` (the edges of the surface map) or `off end`. It says `off` when the overlay closes, or the minimap or the setting is off.
+2. When the player has been outside those edges for about 2.5 seconds and isn't falling, `updateDungeon` in `main.lua` takes at most two pictures a second of the 3 by 3 squares around them. A square is 2,560 game units and 512 pixels. A `SceneCapture2D` 150 units above the player's middle looks straight down without perspective, so the ceiling, being behind it, is left out. It captures plain colours without light (`CaptureSource` 7). `lookDown` turns the camera and checks that it worked.
+3. The game writes `dungeon\<x>_<y>.png`, counted in squares. `src/dungeon.js` cuts off what is left behind the end of the file, makes the picture opaque and lighter (the game saves colours as fully see-through and without the screen's gamma), makes the empty parts (one flat grey) see-through, keeps it, and deletes the original.
 4. A square is taken once more after 20 seconds, in case it was still loading, and again when the player is more than 250 units higher or lower. So there's one layer, which shows the floor the player was last on.
 5. `renderer/dungeon.js` shows what is within 10 squares and brightens all of it by the same amount.
 
@@ -138,6 +138,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Owner's decisions
 
+- "I've noticed you are missing dungeon & agility icons ... If I could toggle them on so I can find them would be awesome" (asked 2026-12-28). They were there, as **Vaults** and **Agility Course** in the middle of **Places**. Since 0.19.1 they are **Dungeons (vaults)** (12) and **Agility courses** (6), at the top of Places under **Dungeons and agility**, and searching for dungeon, cave or a vault's name finds them (`CLEARER` in `renderer/app.js`).
 - "Can we get the minimap to work in dungeons? to pull up their map?" (asked 2026-12-28). Built in 0.19.0 as pictures taken in the game, because there are no ready-made maps.
 
 - Ingredients in pinned recipes should open in the recipe window "just like how if you click the main item it brings it up" (asked 2026-12-28). Built in 0.18.2, also while minimized, where the box takes the mouse only on its names.
@@ -210,7 +211,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.19.0's dungeon pictures have not been tried in the real game.** The mod's part ran only against a stand-in for UE4SS, which showed that it takes the right squares, takes them again when it should, removes its camera, and stops after an error. The overlay's part is tested with made-up pictures. To check it: update, restart the game, enter a vault and walk for half a minute. Then read `mod-log.txt` ("Dungeon pictures are being taken" or "failed") and `overlay-log.txt` ("dungeon picture ...: 80% filled, light 40"). Things that could need changing: 0% filled means the plain colours came out empty, so try `CaptureSource` 2. If the ceiling covers the rooms, lower `ABOVE`. If the game stutters, lower `PIXELS` or take them less often.
+- **0.19.1's dungeon pictures have not been seen in the real game.** On 0.19.0 the owner saw only the gold line (2026-12-28). The logs and four pictures from the owner's computer showed two faults. The game overwrites each picture in place in a bigger file, so old data follows the end and the overlay refused it: "unrecognised content at end of stream". And the camera looked sideways: pitch and roll seemed swapped when given to `SpawnActor`. Reading the files is confirmed with those four real pictures. Turning the camera down is not: only the stand-in has run it. `mod-log.txt` says "the camera doesn't turn down" if it still fails. Colours, transparency and the camera itself do work in the real game. If the ceiling covers the rooms, lower `ABOVE`. If the game stutters, lower `PIXELS` or take them less often.
+- Version 4 of the mod, only in the 0.19.0 test build, listens to `dungeon.txt`. The overlay deletes that file, so that a game not restarted yet doesn't send sideways pictures to be kept.
 - Places under the surface map, such as underground Dowdun Reach, still show the surface, because their coordinates fall inside it.
 - The wiki has about 375 markers inside dungeons and other places off the surface, which are still left out of `data/markers.json`. They could be shown on the dungeon pictures.
 

@@ -55,7 +55,7 @@ test('opens as an always-on-top window with nothing chosen', async () => {
 });
 
 test('search finds a resource, a mob and a quest by a person in it', async () => {
-  for (const [query, name] of [['iron ore', 'Iron Ore Node'], ['garou king', 'Garou King'], ['slopfinger', "Cook's Assistant"]]) {
+  for (const [query, name] of [['iron ore', 'Iron Ore Node'], ['garou king', 'Garou King'], ['slopfinger', "Cook's Assistant"], ['dungeon', 'Dungeons (vaults)'], ['agility', 'Agility courses'], ['takla kara', 'Dungeons (vaults)']]) {
     await page.fill('#search', query);
     const names = await page.locator('.row .name').allTextContents();
     assert.ok(names.includes(name), `${query} gave ${names}`);
@@ -369,7 +369,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   const stay = async (x, y, ms) => {
     for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `${x}.0 ${y}.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
   };
-  assert.match(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), /^on /);
+  assert.match(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), /^on /);
   await page.click('#open-settings');
   await stay(60000, 90000, 500);
   const zoom = await page.evaluate(() => mini.map.getZoom());
@@ -380,7 +380,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
     for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
       const [u, v] = [x * 512 + i, y * 512 + j];
       const wall = Math.min(u - 60, 960 - u, v - 90, 900 - v);
-      if (wall > 0) png.data.set(wall < 25 ? [62, 56, 48, 0] : (u >> 5) + (v >> 5) & 1 ? [30, 31, 34, 0] : [25, 26, 29, 0], (j * 512 + i) * 4);
+      png.data.set(wall <= 0 ? [10, 10, 10, 0] : wall < 25 ? [25, 18, 12, 0] : (u >> 5) + (v >> 5) & 1 ? [6, 7, 9, 0] : [5, 5, 7, 0], (j * 512 + i) * 4);
     }
     return PNG.sync.write(png);
   };
@@ -402,7 +402,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
     return [i.right - p.x - p.width / 2, i.bottom - p.y - p.height / 2];
   }, pictures);
   assert.ok(Math.hypot(...off) < 3, `${off}`);
-  assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([2-6]/);
+  assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([1-6]/);
   await shot('dungeon');
   await stay(60000, 90000, 500);
   assert.strictEqual(await page.locator(pictures).count(), 0);
@@ -413,7 +413,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   await page.uncheck('#mini-dungeons');
   await stay(-60 * S + 700, 40 * S + 800, 400);
   assert.strictEqual(await page.locator(pictures).count(), 0);
-  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeon.txt'), 'utf8'), 'off end\n');
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), 'off end\n');
   await page.check('#mini-dungeons');
   await stay(-60 * S + 700, 40 * S + 800, 600);
   assert.strictEqual(await page.locator(pictures).count(), 4);

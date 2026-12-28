@@ -986,15 +986,21 @@ async function init() {
   sheet.src = '../data/icons.png';
   await sheet.decode();
   const iconFor = (e) => icons.where[e.group === 'quests' ? `quest:${e.kind === 'primary' ? 'primary' : 'secondary'}` : e.name];
-  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Places', 'Merchants', 'Treasure'];
+  const SECTION_ORDER = ['Ore and stone', 'Trees and wood', 'Plants and food', 'Runes', 'Fishing', 'Salvage', 'Bosses', 'Creatures', 'Main quests', 'Side quests', 'Dungeons and agility', 'Places', 'Merchants', 'Treasure'];
   const quests = data.quests.map((q) => ({ ...q, group: 'quests', section: q.kind === 'primary' ? 'Main quests' : 'Side quests' }));
   const order = (e) => GROUPS.findIndex((g) => g[0] === e.group) * 100 + SECTION_ORDER.indexOf(e.section);
+  // The wiki's names for these say little to someone looking for them. The id keeps the old name, because it's saved.
+  const CLEARER = {
+    Vaults: { name: 'Dungeons (vaults)', section: 'Dungeons and agility', also: 'dragonkin vault entrance cave' },
+    'Agility Course': { name: 'Agility courses', section: 'Dungeons and agility' },
+  };
   entries = [...data.types, ...quests]
     .map((e) => ({
       ...e,
+      ...CLEARER[e.name],
       icon: iconFor(e),
       id: `${e.group === 'quests' ? 'quest' : 'type'}:${e.name}`,
-      text: [e.name, e.section, ...(e.group === 'quests' ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
+      text: [e.name, e.section, ...Object.values(CLEARER[e.name] ?? {}), ...(e.group === 'quests' || CLEARER[e.name] ? [e.start, ...e.points.map((p) => p[2])] : [])].join(' ').toLowerCase(),
     }))
     .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
 

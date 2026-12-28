@@ -1,4 +1,4 @@
--- Version 4
+-- Version 5
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -320,7 +320,7 @@ end
 -- ---- Pictures of dungeons ------------------------------------------------------
 -- Dungeons are off the surface map, and no map of them was found in the game. So a camera just above the player's head, which
 -- leaves out the ceiling, looks straight down and takes a picture of each square near the player.
--- The overlay asks for this in dungeon.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
+-- The overlay asks for this in dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
 -- Each picture is dungeon\<x>_<y>.png, counted in squares from the middle of the world. North is up.
 local SQUARE = 2560     -- game units, the same as in the overlay's src/dungeon.js
 local PIXELS = 512
@@ -336,7 +336,7 @@ local target = nil  -- what the camera draws on
 local gaveUp = false
 
 local function readWanted()
-  local file = io.open(folder .. "dungeon.txt", "r")
+  local file = io.open(folder .. "dungeons.txt", "r")
   if not file then surface = nil; return end
   local text = file:read("a") or ""
   file:close()
@@ -362,6 +362,18 @@ local function nextSquare(at)
   return best
 end
 
+-- Turns the camera to look straight down with north, which is -Y, at the top.
+-- In 0.19.0's first test the turn given when it was made came out sideways, so it's set afterwards and checked.
+local function lookDown(camera)
+  for _, turn in ipairs({ { Pitch = -90, Yaw = -90, Roll = 0 }, { Pitch = 0, Yaw = -90, Roll = -90 } }) do
+    camera:K2_SetActorRotation(turn, true)
+    if camera:GetActorForwardVector().Z < -0.99 and camera:GetActorRightVector().X > 0.99 then return end
+  end
+  local now, ahead = camera:K2_GetActorRotation(), camera:GetActorForwardVector()
+  error(string.format("the camera doesn't turn down: pitch %.1f yaw %.1f roll %.1f, ahead %.2f %.2f %.2f",
+    now.Pitch, now.Yaw, now.Roll, ahead.X, ahead.Y, ahead.Z))
+end
+
 local function takePicture(square, pawn, z)
   local world = pawn:GetWorld()
   local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
@@ -372,9 +384,10 @@ local function takePicture(square, pawn, z)
   end
   local camera = world:SpawnActor(StaticFindObject("/Script/Engine.SceneCapture2D"),
     { X = (square[1] + 0.5) * SQUARE, Y = (square[2] + 0.5) * SQUARE, Z = z + ABOVE },
-    { Pitch = -90, Yaw = -90, Roll = 0 })
+    { Pitch = 0, Yaw = 0, Roll = 0 })
   if not valid(camera) then error("the game didn't create a camera") end
   local ok, problem = pcall(function()
+    lookDown(camera)
     local lens = camera.CaptureComponent2D
     if not valid(lens) then error("the camera has no lens") end
     local can = {}
