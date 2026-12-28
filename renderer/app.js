@@ -66,9 +66,29 @@ const Mark = L.CircleMarker.extend({
     if (!r._drawing || this._empty()) return;
     const { x, y } = this._point;
     const picture = badge(this.options.icon, this.options.color, this.options.group, this._radius);
+    const { level } = this.options;
+    const other = level === 'above' || level === 'below'; // than the player, in a dungeon
+    r._ctx.globalAlpha = other ? 0.6 : 1;
     r._ctx.drawImage(picture, x - picture.half, y - picture.half, picture.half * 2, picture.half * 2);
+    r._ctx.globalAlpha = 1;
+    if (other) arrow(r._ctx, x + this._radius * 0.8, y + this._radius * (level === 'above' ? -0.7 : 0.7), Math.max(this._radius * 0.55, 5), level === 'above' ? -1 : 1);
   },
 });
+
+// A triangle that points up (-1) or down (1).
+function arrow(ctx, x, y, size, way) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + size * way);
+  ctx.lineTo(x - size, y - size * 0.7 * way);
+  ctx.lineTo(x + size, y - size * 0.7 * way);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#0c100d';
+  ctx.stroke();
+  ctx.fillStyle = way < 0 ? '#ffffff' : '#6fb7ff';
+  ctx.fill();
+}
 
 // ---- Icons ---------------------------------------------------------------
 let icons; // { cell, columns, where }

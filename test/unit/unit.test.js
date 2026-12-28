@@ -272,7 +272,7 @@ test('dungeon pictures are asked for, made visible, kept, and only read when who
   clearInterval(timer);
   assert.strictEqual(got.length, 1);
   assert.deepStrictEqual(dungeon.list(store), ['-59_40']);
-  assert.deepStrictEqual(dungeon.load(store, '-59_40'), got[0]);
+  assert.deepStrictEqual({ ...dungeon.load(store, '-59_40'), gone: [] }, got[0]);
   assert.strictEqual(dungeon.load(store, '../settings'), null);
   assert.deepStrictEqual(dungeon.list(path.join(folder, 'none')), []);
   // The mod, the overlay's window and this file must agree on the size of a square, and on the edges of the surface.
@@ -280,6 +280,39 @@ test('dungeon pictures are asked for, made visible, kept, and only read when who
   for (const f of ['mod/DragonwildsOverlay/Scripts/main.lua', 'renderer/dungeon.js']) assert.strictEqual(Number(/SQUARE = (\d+)/.exec(read(f))[1]), dungeon.SQUARE);
   const { BOUNDS } = await import('../../scripts/wiki-parse.mjs');
   assert.deepStrictEqual(dungeon.SURFACE, [BOUNDS.minX, BOUNDS.maxX, BOUNDS.minY, BOUNDS.maxY]);
+});
+
+test('lower levels in dungeon pictures are told apart, and each height is kept', async (t) => {
+  const dungeon = require('../../src/dungeon');
+  const { PNG } = require('pngjs');
+  const size = 32;
+  const make = (fn) => { const p = new PNG({ width: size, height: size }); for (let i = 0; i < size * size; i++) p.data.set([...fn(i % size, Math.floor(i / size)), 0], i * 4); return p; };
+  // The left half is a room below, so it's the same from below the player's floor. On the right, that shows something else.
+  const room = (x, y) => [9 + (x * 7 + y * 3) % 5, 6 + (x + y * 5) % 4, 4];
+  const above = make((x, y) => (x < 16 ? room(x, y) : [20 + (x ^ y) % 6, 18, 12]));
+  const under = make((x, y) => (x < 16 ? room(x, y) : room(x + 3, y)));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const store = path.join(folder, 'kept');
+  dungeon.ask(true, folder);
+  fs.mkdirSync(store);
+  for (const name of ['1_2', '1_2_-900', '1_2_-420', '1_3_-500']) fs.writeFileSync(path.join(store, `${name}.png`), PNG.sync.write(above));
+  const got = [];
+  const timer = dungeon.watch({ tell: (p) => got.push(p), note() {}, store, folder });
+  t.after(() => clearInterval(timer));
+  fs.writeFileSync(path.join(folder, 'dungeon', '1_2_-500_under.png'), PNG.sync.write(under));
+  await new Promise((r) => setTimeout(r, 500));
+  assert.strictEqual(got.length, 0); // it waits for the other one
+  fs.writeFileSync(path.join(folder, 'dungeon', '1_2_-500.png'), PNG.sync.write(above));
+  for (let i = 0; i < 100 && !got.length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.strictEqual(got[0].name, '1_2_-500');
+  assert.deepStrictEqual(got[0].gone.sort(), ['1_2', '1_2_-420']);
+  assert.deepStrictEqual(dungeon.list(store).sort(), ['1_2_-500', '1_2_-900', '1_3_-500']);
+  const { data } = PNG.sync.read(fs.readFileSync(path.join(store, '1_2_-500.png')));
+  const pixel = (x, y) => [...data.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
+  assert.deepStrictEqual([pixel(8, 8)[3], pixel(24, 8)[3]], [254, 255]);
+  assert.ok(pixel(8, 8)[2] > pixel(8, 8)[0] && pixel(24, 8)[0] > pixel(24, 8)[2]);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepStrictEqual(fs.readdirSync(path.join(folder, 'dungeon')), []);
 });
 
 test('things in dungeons are read when whole, and kept until they should be in sight and are not', () => {

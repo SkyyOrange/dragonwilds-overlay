@@ -36,9 +36,9 @@ function watch(send, file = FILE) {
       state.alive = true;
     }
     if (now?.world && last && now.count !== last.count) {
-      const moved = !known || now.x !== last.x || now.y !== last.y || now.yaw !== last.yaw || now.screen !== last.screen || Date.now() - sentAt >= AGAIN;
+      const moved = !known || now.x !== last.x || now.y !== last.y || Math.abs(now.z - last.z) > 20 || now.yaw !== last.yaw || now.screen !== last.screen || Date.now() - sentAt >= AGAIN;
       known = true;
-      if (moved) { sentAt = Date.now(); send({ x: now.x, y: now.y, yaw: now.yaw, menu: now.menu, screen: now.screen, old: now.old }); }
+      if (moved) { sentAt = Date.now(); send({ x: now.x, y: now.y, z: now.z, yaw: now.yaw, menu: now.menu, screen: now.screen, old: now.old }); }
     }
     if (now) last = now;
     if (Date.now() - changed > STALE) state.alive = false;

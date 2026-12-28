@@ -366,8 +366,8 @@ test('after a teleport the minimap fetches pictures again that failed, and says 
 test('in a dungeon the minimap shows the pictures from the mod and where the player walked, and forgets neither', async () => {
   const folder = path.join(profile, 'DragonwildsOverlay');
   let n = 5000;
-  const stay = async (x, y, ms) => {
-    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `${x}.0 ${y}.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
+  const stay = async (x, y, ms, z = 5) => {
+    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `${x}.0 ${y}.0 ${z}.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
   };
   assert.match(fs.readFileSync(path.join(folder, 'dungeons.txt'), 'utf8'), /^on /);
   await page.click('#open-settings');
@@ -387,7 +387,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   const S = 2560;
   await stay(-60 * S + 700, 40 * S + 800, 400);
   assert.ok(await page.isVisible('#mini-note'));
-  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) fs.writeFileSync(path.join(folder, 'dungeon', `${-60 + x}_${40 + y}.png`), picture(x, y));
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) fs.writeFileSync(path.join(folder, 'dungeon', `${-60 + x}_${40 + y}_5.png`), picture(x, y));
   for (let i = 0; i < 25; i++) await stay(-60 * S + 700 + i * 90, 40 * S + 800 + i * 60, 100);
   assert.ok(!(await page.isVisible('#mini-note')));
   const pictures = '#mini-map .leaflet-dungeon-pane img';
@@ -411,6 +411,16 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   assert.deepStrictEqual(await things(), ['Anima vent', 'Chest', 'Fire anima vent', 'Vault core']);
   assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent'].every((n) => icons.where[n] != null)));
   await shot('dungeon');
+  // Up some stairs, what was there is below. One square is known up there too.
+  fs.writeFileSync(path.join(folder, 'dungeon', '-60_40_605.png'), picture(0, 0));
+  await stay(-59 * S - 300, 41 * S - 500, 1500, 605);
+  assert.strictEqual(await page.locator(pictures).count(), 1);
+  assert.strictEqual(await page.locator('#mini-map .leaflet-dungeon-below-pane img').count(), 3);
+  assert.deepStrictEqual(await things(), ['Anima vent (below you)', 'Chest (below you)', 'Fire anima vent (below you)', 'Vault core (below you)']);
+  await shot('dungeon-below');
+  await stay(-59 * S, 41 * S, 1500);
+  assert.strictEqual(await page.locator(pictures).count(), 4);
+  assert.strictEqual(await page.locator('#mini-map .leaflet-dungeon-above-pane img').count(), 1);
   await page.uncheck('#mini-things');
   assert.deepStrictEqual(await things(), []);
   await page.check('#mini-things');

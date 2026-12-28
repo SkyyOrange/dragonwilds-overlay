@@ -2,7 +2,9 @@
 // because neither the game nor the wiki has maps of the dungeons. This asks for those pictures, tidies them up and keeps them.
 // dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
 // things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest and anima vent, then "end". Written by the mod.
-// dungeon\<x>_<y>.png: written by the mod, and deleted here once read.
+// dungeon\<x>_<y>_<z>.png: written by the mod, and deleted here once read. z is how high the player was.
+// dungeon\<x>_<y>_<z>_under.png: written just before it, from below the player's floor. It shows only what is on lower levels.
+// Mods before version 7 write <x>_<y>.png, whatever the height.
 const fs = require('node:fs');
 const path = require('node:path');
 const { PNG } = require('pngjs');
@@ -11,7 +13,8 @@ const { FILE } = require('./position');
 const FOLDER = path.dirname(FILE);
 const SQUARE = 2560; // game units, the same as in the mod
 const SURFACE = [-11075, 408925, -117685, 302315]; // the edges of the surface map, as in renderer/app.js
-const NAME = /^-?\d+_-?\d+$/;
+const NAME = /^-?\d+_-?\d+(?:_-?\d+)?$/;
+const SAME = 150; // game units. Pictures of a square from heights closer than this replace each other.
 
 function ask(on, folder = FOLDER) {
   // The mod can't create folders.
@@ -59,17 +62,63 @@ function tidy(png) {
   return filled / empty.length;
 }
 
-// How bright what is in a tidy picture is, from 0 to 255.
+const LOWER = 254; // how opaque lower levels are. It can't be seen, but tells them from the player's level.
+const AROUND = 4; // pixels on each side that are compared too, because single ones can be alike by chance
+
+// Makes what is on lower levels dark and blue. raw and under: both pictures' data as the game made them. png: the first one, tidy.
+// Returns how much of what is there is lower.
+function dimLower(png, raw, under) {
+  const { data, width, height } = png;
+  // Sums of everything above and left, to count any rectangle at once.
+  const row = width + 1;
+  const there = new Uint32Array(row * (height + 1));
+  const same = new Uint32Array(row * (height + 1));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    const is = data[i + 3] ? 1 : 0;
+    const alike = is && Math.abs(raw[i] - under[i]) <= 1 && Math.abs(raw[i + 1] - under[i + 1]) <= 1 && Math.abs(raw[i + 2] - under[i + 2]) <= 1 ? 1 : 0;
+    const to = (y + 1) * row + x + 1;
+    there[to] = there[to - 1] + there[to - row] - there[to - row - 1] + is;
+    same[to] = same[to - 1] + same[to - row] - same[to - row - 1] + alike;
+  }
+  let lower = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    if (!data[i + 3]) continue;
+    const [a, b] = [Math.max(y - AROUND, 0) * row, Math.min(y + AROUND + 1, height) * row];
+    const [l, r] = [Math.max(x - AROUND, 0), Math.min(x + AROUND + 1, width)];
+    const sum = (s) => s[b + r] - s[a + r] - s[b + l] + s[a + l];
+    if (sum(same) < 0.7 * sum(there)) continue;
+    lower++;
+    const light = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    data[i] = light * 0.28;
+    data[i + 1] = light * 0.4;
+    data[i + 2] = light * 0.62;
+    data[i + 3] = LOWER;
+  }
+  return lower / (there.at(-1) || 1);
+}
+
+// How bright what is in a tidy picture is, from 0 to 255. Lower levels don't count.
 function brightness({ data }) {
   let filled = 0;
   let sum = 0;
-  for (let i = 0; i < data.length; i += 4) if (data[i + 3]) { filled++; sum += (data[i] + data[i + 1] + data[i + 2]) / 3; }
+  for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255) { filled++; sum += (data[i] + data[i + 1] + data[i + 2]) / 3; }
   return filled ? sum / filled : 0;
+}
+
+// The kept pictures that a new one replaces: of the same square from about the same height, or from before heights were known.
+function replaced(name, names) {
+  const [x, y, z] = name.split('_').map(Number);
+  return names.filter((other) => {
+    const [ox, oy, oz] = other.split('_').map(Number);
+    return other !== name && ox === x && oy === y && (oz === undefined || Math.abs(oz - z) < SAME);
+  });
 }
 
 const asUrl = (buffer) => `data:image/png;base64,${buffer.toString('base64')}`;
 
-// tell({ name, url, light }) for each new picture. note(text) says what came in, for the log. store: where they are kept.
+// tell({ name, url, light, gone }) for each new picture. gone: the names of those it replaces. note(text) says what came in, for the log. store: where they are kept.
 function watch({ tell, note, store, folder = FOLDER }) {
   const from = path.join(folder, 'dungeon');
   const tries = new Map(); // file -> how often it couldn't be read
@@ -85,15 +134,21 @@ function watch({ tell, note, store, folder = FOLDER }) {
       const raw = wholePng(fs.readFileSync(full));
       if (!raw) throw new Error('it has no end');
       const png = PNG.sync.read(raw);
+      let under = null;
+      try { under = PNG.sync.read(wholePng(fs.readFileSync(path.join(from, `${name}_under.png`)))); } catch { /* from an older mod */ }
+      const before = Buffer.from(png.data);
       const filled = tidy(png);
+      const lower = under?.data.length === before.length ? dimLower(png, before, under.data) : null;
       const light = brightness(png);
-      note(`dungeon picture ${name}: ${Math.round(filled * 100)}% filled, light ${Math.round(light)}`);
+      note(`dungeon picture ${name}: ${Math.round(filled * 100)}% filled, light ${Math.round(light)}${lower === null ? '' : `, ${Math.round(lower * 100)}% lower`}`);
       // An empty one says nothing, and may only not have loaded yet, so keep what there was.
       if (filled >= 0.01) {
         const buffer = PNG.sync.write(png, { deflateLevel: 1 });
         fs.mkdirSync(store, { recursive: true });
         fs.writeFileSync(path.join(store, file), buffer);
-        tell({ name, url: asUrl(buffer), light });
+        const gone = replaced(name, list(store));
+        for (const other of gone) fs.rmSync(path.join(store, `${other}.png`), { force: true });
+        tell({ name, url: asUrl(buffer), light, gone });
       }
     } catch (e) {
       // Probably still being written. A damaged one shouldn't hold up the others for good.
@@ -103,7 +158,10 @@ function watch({ tell, note, store, folder = FOLDER }) {
       note(`dungeon picture ${name} can't be used: ${e.message}`);
     }
     tries.delete(file);
-    try { fs.rmSync(full, { force: true }); } catch { /* the game has it open, so next time */ }
+    try {
+      fs.rmSync(full, { force: true });
+      fs.rmSync(path.join(from, `${name}_under.png`), { force: true });
+    } catch { /* the game has it open, so next time */ }
   }, 200);
 }
 
@@ -165,4 +223,4 @@ function watchThings({ tell, file, folder = FOLDER }) {
   return { get: () => known, stop: () => clearInterval(timer) };
 }
 
-module.exports = { SQUARE, SURFACE, ask, tidy, watch, list, load, parseThings, mergeThings, watchThings };
+module.exports = { SQUARE, SURFACE, ask, tidy, dimLower, replaced, watch, list, load, parseThings, mergeThings, watchThings };

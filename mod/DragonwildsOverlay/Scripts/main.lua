@@ -1,4 +1,4 @@
--- Version 6
+-- Version 7
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -321,15 +321,18 @@ end
 -- Dungeons are off the surface map, and no map of them was found in the game. So a camera just above the player's head, which
 -- leaves out the ceiling, looks straight down and takes a picture of each square near the player.
 -- The overlay asks for this in dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
--- Each picture is dungeon\<x>_<y>.png, counted in squares from the middle of the world. North is up.
+-- Each picture is dungeon\<x>_<y>_<z>.png, counted in squares from the middle of the world. North is up. z is the player's height.
+-- Just before it comes <x>_<y>_<z>_under.png, from below the player's floor. What is the same on both is on a lower level.
 local SQUARE = 2560     -- game units, the same as in the overlay's src/dungeon.js
 local PIXELS = 512
 local ABOVE = 150       -- how far above the middle of the player the camera is
-local OTHER_FLOOR = 250 -- a square is taken again when the player is this much higher or lower than before
+local UNDER = 330       -- how far below the middle of the player the second picture is taken. Their feet are about 90 below.
+local OTHER_FLOOR = 250 -- a square is taken again when the player is this much higher or lower than every time before
 local AGAIN = 20        -- seconds until a square is taken a second time, in case it was still loading
 
 local surface = nil -- edges of the surface map, while pictures are wanted
-local taken = {}    -- "x_y" -> { z, at, times }
+local taken = {}    -- "x_y" -> list of { z, at, times }, one for each height
+local pending = nil -- { square, record }: the picture from below is taken, and this one comes next
 local below = 0     -- how many looks in a row the player has been in a dungeon
 local lastZ = 0
 local target = nil  -- what the camera draws on
@@ -346,20 +349,24 @@ local function readWanted()
   if a then surface = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) } end
 end
 
--- The nearest square around the player that has no good picture yet.
+-- The nearest square around the player that has no good picture from about this height yet, and its old record if there is one.
 local function nextSquare(at)
   local px, py = math.floor(at.X / SQUARE), math.floor(at.Y / SQUARE)
-  local best, bestFar
+  local best, bestFar, bestOld
   for x = px - 1, px + 1 do
     for y = py - 1, py + 1 do
-      local old = taken[x .. "_" .. y]
-      if not old or math.abs(old.z - at.Z) > OTHER_FLOOR or (old.times < 2 and os.time() - old.at >= AGAIN) then
+      local old = nil
+      for _, record in ipairs(taken[x .. "_" .. y] or {}) do
+        local off = math.abs(record.z - at.Z)
+        if off <= OTHER_FLOOR and (not old or off < math.abs(old.z - at.Z)) then old = record end
+      end
+      if not old or (old.times < 2 and os.time() - old.at >= AGAIN) then
         local far = ((x + 0.5) * SQUARE - at.X) ^ 2 + ((y + 0.5) * SQUARE - at.Y) ^ 2
-        if not best or far < bestFar then best, bestFar = { x, y }, far end
+        if not best or far < bestFar then best, bestFar, bestOld = { x, y }, far, old end
       end
     end
   end
-  return best
+  return best, bestOld
 end
 
 -- Turns the camera to look straight down with north, which is -Y, at the top.
@@ -374,7 +381,7 @@ local function lookDown(camera)
     now.Pitch, now.Yaw, now.Roll, ahead.X, ahead.Y, ahead.Z))
 end
 
-local function takePicture(square, pawn, z)
+local function takePicture(square, pawn, height, name)
   local world = pawn:GetWorld()
   local library = StaticFindObject("/Script/Engine.Default__KismetRenderingLibrary")
   if not valid(target) then
@@ -383,7 +390,7 @@ local function takePicture(square, pawn, z)
     if not valid(target) then error("the game didn't create a picture") end
   end
   local camera = world:SpawnActor(StaticFindObject("/Script/Engine.SceneCapture2D"),
-    { X = (square[1] + 0.5) * SQUARE, Y = (square[2] + 0.5) * SQUARE, Z = z + ABOVE },
+    { X = (square[1] + 0.5) * SQUARE, Y = (square[2] + 0.5) * SQUARE, Z = height },
     { Pitch = 0, Yaw = 0, Roll = 0 })
   if not valid(camera) then error("the game didn't create a camera") end
   local ok, problem = pcall(function()
@@ -405,7 +412,7 @@ local function takePicture(square, pawn, z)
     lens.TextureTarget = target
     lens:HideActorComponents(pawn, true)
     lens:CaptureScene()
-    library:ExportRenderTarget(world, target, folder .. "dungeon", square[1] .. "_" .. square[2] .. ".png")
+    library:ExportRenderTarget(world, target, folder .. "dungeon", name .. ".png")
   end)
   camera:K2_DestroyActor()
   if not ok then error(problem, 0) end
@@ -499,6 +506,30 @@ local function updateThings(at)
   file:close()
 end
 
+local function tryPicture(square, pawn, height, name)
+  local ok, problem = pcall(takePicture, square, pawn, height, name)
+  if not ok then
+    gaveUp = true
+    log("Dungeon pictures failed: " .. tostring(problem))
+  end
+  return ok
+end
+
+-- The second half of a picture, a moment after the first so that the game doesn't have to do both at once.
+local function finishPicture(pawn)
+  if not pending or gaveUp then return end
+  local square, record = pending[1], pending[2]
+  pending = nil
+  if not surface then return end
+  if not tryPicture(square, pawn, record.z + ABOVE, string.format("%d_%d_%d", square[1], square[2], record.z)) then return end
+  local name = square[1] .. "_" .. square[2]
+  taken[name] = taken[name] or {}
+  if record.times == 0 then table.insert(taken[name], record) end
+  record.times = record.times + 1
+  record.at = os.time()
+  log("Dungeon pictures are being taken.")
+end
+
 local function updateDungeon(pawn)
   readWanted()
   if not surface then return end
@@ -508,6 +539,7 @@ local function updateDungeon(pawn)
   lastZ = at.Z
   if not out then
     below = 0
+    pending = nil
     for _, thing in ipairs(THINGS) do thing.from, thing.rows = nil, nil end -- the next dungeon may be another one
     return
   end
@@ -520,19 +552,12 @@ local function updateDungeon(pawn)
   end
   if below % 4 == 0 then updateThings(at); return end -- not in the same turn as a picture
   if gaveUp then return end
-  local square = nextSquare(at)
+  local square, record = nextSquare(at)
   if not square then return end
-  local ok, problem = pcall(takePicture, square, pawn, at.Z)
-  if not ok then
-    gaveUp = true
-    log("Dungeon pictures failed: " .. tostring(problem))
-    return
+  record = record or { z = math.floor(at.Z + 0.5), at = 0, times = 0 }
+  if tryPicture(square, pawn, record.z - UNDER, string.format("%d_%d_%d_under", square[1], square[2], record.z)) then
+    pending = { square, record }
   end
-  local name = square[1] .. "_" .. square[2]
-  local old = taken[name]
-  local again = old and math.abs(old.z - at.Z) <= OTHER_FLOOR
-  taken[name] = { z = at.Z, at = os.time(), times = again and old.times + 1 or 1 }
-  log("Dungeon pictures are being taken.")
 end
 
 -- ---- Loop ----------------------------------------------------------------------
@@ -550,6 +575,9 @@ local function step()
   if not ok then log("Icons failed: " .. tostring(problem)) end
   if turn % 5 == 2 then
     ok, problem = pcall(updateDungeon, pawn)
+    if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  elseif turn % 5 == 4 then
+    ok, problem = pcall(finishPicture, pawn)
     if not ok then log("Dungeon failed: " .. tostring(problem)) end
   end
 end
