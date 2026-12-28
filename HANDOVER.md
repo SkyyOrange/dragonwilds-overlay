@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.18.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.18.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -115,6 +115,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
   - "clicking on settings on the desktop brings the whole overlay up and have to press "Alt+L" shortcut to hide it again." The tray menu's Settings opened everything. Fixed in 0.18.0.
   - "When in game, if I minimize it locks it up and can't expand until "alt+L" shortcut key is pressed." **The cause was not found.** The owner's `overlay-log.txt` shows the panel minimized on the game's map, with the mod reporting a menu and Windows a pointer, so it should have taken clicks. The same steps with a real mouse on GitHub's Windows computers worked on 0.17.2, also when Windows refuses to hand over the keyboard. 0.18.0 makes it recover instead: the main process says who has the mouse with every move, so a disagreement is put right (`actual` in `setThrough`), it keeps looking while the overlay has the mouse, and a press on the minimized panel that Windows saw but the window didn't get is carried out anyway (`checkPress`). That last case writes "a click on ... didn't arrive" in the log.
   - "Icons tend to flicker once the layout is minimized and you got back in the game. especially if you move the map around." The code showed the reasons. The list of markers was sent to the mod again whenever the overlay was hidden, shown or minimized, even if nothing had changed, and the mod then removed all icons and put them back 40 at a time (about 3 seconds for the owner's 1,079). Meanwhile the overlay drew its own, and hid those for over a second whenever one picture of the moving map wasn't recognised. Since 0.18.0 an unchanged list isn't sent (`asked` in `sendToGame`), the icons stay on the game's map while the overlay is hidden, version 2 of the mod keeps the old icons until the new ones are up, and the overlay's own markers stay for half a second (`LOST_MS`) while it looks again at once (`RETRY_MS` in `renderer/follow.js`).
+- The owner tried 0.18.0 in the real game: "I can click it expand now but it wont drag and drop anywhere unless expanded". The log had "didn't arrive" for every press on the minimized panel, on all its buttons. So **over the real game, presses on the minimized window don't reach it**, although the window was told to take the mouse. Why isn't known. It doesn't happen over the stand-in on GitHub's Windows computers. The expanded window does get them, and a difference between the two is `setFocusable(false)`. Since 0.18.1 the panel is moved by following the mouse's place and button (`followPress` in both `src/main.js` and `renderer/app.js`), and each lost press is logged with what Windows says is under the mouse, in front and holding the mouse (`explainPress`).
 - Opening the game's map again within 2 seconds of closing it, and holding it still, left the overlay thinking it was closed. Found by a test on 2026-12-28 and fixed in 0.18.0 (`seeGameMap`).
 
 ## Owner's decisions
@@ -183,7 +184,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.18.0 has not been tried in the real game.** If Expand gets stuck again, read `overlay-log.txt` at that time and look for "didn't arrive" and "keyboard was not handed over". Without either, the presses may not be visible to Windows as presses on the panel at all, for instance because the game holds the mouse.
+- **0.18.1's dragging has not been tried in the real game.** The game may get the same press and move its own map along. The "didn't arrive" lines in the owner's `overlay-log.txt` should now say why the presses get lost. If the game is holding the mouse or is what's under it, fix that and the detour can go.
 - Version 2 of the mod was tried only against a stand-in for UE4SS (not in the repository), where the number of icons never dropped below the old list while a new one was put up. The game must be restarted once to load it.
 
 - **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).

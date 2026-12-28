@@ -350,7 +350,23 @@ function watchMouse() {
       win.webContents.send('mouse', x - at.x, y - at.y, !taking, pressed);
     }
     if (found) last = found.where;
+    if (pressed && locked) followPress();
   }, 50);
+}
+
+// A press on the minimized panel may never reach the window. So that it can be moved anyway, say where the mouse goes until it's let go.
+let pressTimer;
+function followPress() {
+  clearInterval(pressTimer);
+  pressTimer = setInterval(() => {
+    let held = false;
+    try { held = presence.held(); } catch { /* then it ends here */ }
+    if (away || !locked) held = false;
+    const { x, y } = screen.getCursorScreenPoint();
+    const at = win.getBounds();
+    win.webContents.send('held', x - at.x, y - at.y, held);
+    if (!held) clearInterval(pressTimer);
+  }, 12);
 }
 
 function leave() {
@@ -611,11 +627,16 @@ ipcMain.handle('mouse:through', (_e, value, after) => {
 });
 // Kept next to the mod's files, and started over when it gets long. It only says what was on screen and when.
 ipcMain.on('note', (_e, text) => note(text));
+ipcMain.on('press-lost', (_e, on) => {
+  let why = '';
+  try { why = presence.explainPress(win.getNativeWindowHandle().readBigInt64LE()); } catch (e) { why = e.message; }
+  note(`a press on ${on} didn't arrive, taking: ${taking}, focused: ${win.isFocused()}, ${why}`);
+});
 function note(text) {
   const file = path.join(path.dirname(position.FILE), 'overlay-log.txt');
   try {
     if (fs.existsSync(file) && fs.statSync(file).size > 200000) fs.renameSync(file, `${file}.old`);
-    fs.appendFileSync(file, `${new Date().toISOString()} ${String(text).slice(0, 200)}\n`);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${String(text).slice(0, 300)}\n`);
   } catch { /* not worth stopping for */ }
 }
 ipcMain.handle('alone:end', () => endAlone());

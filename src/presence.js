@@ -11,7 +11,12 @@ function load() {
   const user32 = koffi.load('user32.dll');
   const kernel32 = koffi.load('kernel32.dll');
   koffi.struct('CURSORINFO', { size: 'uint32_t', flags: 'uint32_t', cursor: 'intptr_t', x: 'int32_t', y: 'int32_t' });
+  koffi.struct('POINT', { x: 'int32_t', y: 'int32_t' });
+  koffi.struct('GUITHREADINFO', { size: 'uint32_t', flags: 'uint32_t', active: 'intptr_t', focus: 'intptr_t', capture: 'intptr_t', menu: 'intptr_t', move: 'intptr_t', caret: 'intptr_t', left: 'int32_t', top: 'int32_t', right: 'int32_t', bottom: 'int32_t' });
   return {
+    at: user32.func('intptr_t __stdcall WindowFromPoint(POINT point)'),
+    thread: user32.func('bool __stdcall GetGUIThreadInfo(uint32_t thread, _Inout_ GUITHREADINFO *info)'),
+    style: user32.func('intptr_t __stdcall GetWindowLongPtrW(intptr_t window, int index)'),
     cursor: user32.func('bool __stdcall GetCursorInfo(_Inout_ CURSORINFO *info)'),
     key: user32.func('int16_t __stdcall GetAsyncKeyState(int key)'),
     focus: user32.func('bool __stdcall SetForegroundWindow(intptr_t window)'),
@@ -77,6 +82,31 @@ function pointer() {
   return { shown: info.flags === 1 && Number(info.cursor) !== 0, where: `${info.x},${info.y}`, pressed: windows.key(1) !== 0 };
 }
 
+// Whether the left button is down right now.
+function held() {
+  if (process.platform !== 'win32') return false;
+  windows ??= load();
+  return windows.key(1) < 0;
+}
+
+// For the log, when a press on our window never got to it: who Windows says is under the mouse, in front and holding the mouse.
+function explainPress(ours) {
+  if (process.platform !== 'win32') return '';
+  windows ??= load();
+  const name = (window) => {
+    if (!Number(window)) return 'nothing';
+    if (Number(window) === Number(ours)) return 'overlay';
+    const pid = [0];
+    windows.owner(window, pid);
+    return pid[0] === process.pid ? 'another window of ours' : programOf(pid[0]).split('\\').pop() || 'unknown';
+  };
+  const mouse = { size: 24, flags: 0, cursor: 0, x: 0, y: 0 };
+  windows.cursor(mouse);
+  const info = { size: 72, flags: 0, active: 0, focus: 0, capture: 0, menu: 0, move: 0, caret: 0, left: 0, top: 0, right: 0, bottom: 0 };
+  windows.thread(0, info);
+  return `under the mouse: ${name(windows.at({ x: mouse.x, y: mouse.y }))}, in front: ${name(windows.front())}, holding the mouse: ${name(info.capture)}, style: ${Number(windows.style(ours, -20)).toString(16)}`;
+}
+
 // Gives the keyboard back to the game, if we have it. Says whether the game has it now.
 function returnToGame() {
   if (process.platform !== 'win32' || game === null || !windows.exists(game) || windows.minimised(game)) return false;
@@ -105,4 +135,4 @@ function create() {
   };
 }
 
-module.exports = { QUIET, create, look, pointer, returnToGame };
+module.exports = { QUIET, create, explainPress, held, look, pointer, returnToGame };

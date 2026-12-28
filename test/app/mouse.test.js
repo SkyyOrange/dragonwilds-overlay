@@ -176,9 +176,17 @@ test('minimized, the panel can be used whenever the game shows a pointer', { ski
   });
   await move(width / 2, height - 60);
   await works('without its clicks');
+  await page.evaluate(() => overlay.lock());
+  await page.waitForSelector('body.locked');
+  for (const by of [[120, 90], [-60, -40]]) {
+    const [dx, dy] = await drag(...by);
+    assert.ok(Math.abs(dx - by[0]) <= 3 && Math.abs(dy - by[1]) <= 3, `moved by ${dx}, ${dy} instead of ${by}`);
+  }
   const log = fs.readFileSync(path.join(mod, 'overlay-log.txt'), 'utf8');
   assert.match(log, /mod play, pointer yes/);
-  assert.strictEqual(log.match(/didn't arrive/g)?.length, 1, 'only then');
+  const lost = log.split('\n').filter((l) => l.includes("didn't arrive"));
+  console.log(lost.join('\n'));
+  assert.strictEqual(lost.length, 3, 'only then');
 });
 
 test('after Settings on the desktop, the panel expands and minimizes by mouse on the game\'s map', { skip: process.platform !== 'win32' }, async (t) => {

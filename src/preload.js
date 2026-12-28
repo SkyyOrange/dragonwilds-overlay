@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('overlay', {
   onUpdate: (fn) => ipcRenderer.on('update', (_e, value) => fn(value)),
   note: (text) => ipcRenderer.send('note', text),
   onMouse: (fn) => ipcRenderer.on('mouse', (_e, x, y, passing, pressed) => fn(x, y, passing, pressed)),
+  onHeld: (fn) => ipcRenderer.on('held', (_e, x, y, held) => fn(x, y, held)),
+  pressLost: (on) => ipcRenderer.send('press-lost', on),
   onPointer: (fn) => ipcRenderer.on('pointer', (_e, value) => fn(value)),
   onLocked: (fn) => ipcRenderer.on('locked', (_e, value) => fn(value)),
 });

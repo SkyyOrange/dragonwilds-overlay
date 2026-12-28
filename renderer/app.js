@@ -386,18 +386,36 @@ addEventListener('mousemove', (e) => { if (!e.buttons) holding = false; mouseAt 
 let pressedAt = -Infinity; // when a press last reached us
 addEventListener('pointerdown', () => { holding = true; pressedAt = performance.now(); }, true);
 
-// Windows saw a press. If it was on the minimized panel and never gets here, do what the button does anyway, because
-// otherwise only the shortcut could expand the panel again.
+// Windows saw a press. If it was on the minimized panel and never gets here, do what it would have done, because
+// otherwise only the shortcut could expand the panel again, and it couldn't be moved. This happens over the real game.
 const LATE_MS = 250;
+let press = null; // { at, x, y, button, drag, done }
+const arrived = () => pressedAt > press.at - LATE_MS;
+
 function checkPress(x, y) {
-  const button = document.elementFromPoint(x, y)?.closest('#panel-bar button');
-  if (!button || through || !document.body.classList.contains('locked')) return;
-  const at = performance.now();
+  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button');
+  if (!on || through || !document.body.classList.contains('locked')) { press = null; return; }
+  const mine = { at: performance.now(), x, y, button: on.id !== 'panel-bar' && on };
+  press = mine;
   setTimeout(() => {
-    if (pressedAt > at - LATE_MS || !document.body.classList.contains('locked')) return;
-    overlay.note(`a click on ${button.id} didn't arrive`);
-    button.click();
+    if (press !== mine) return;
+    if (arrived()) { press = null; return; }
+    overlay.pressLost(on.id);
+    if (mine.button && document.body.classList.contains('locked')) mine.button.click();
+    if (mine.button || mine.done) press = null;
   }, LATE_MS);
+}
+
+// grab starts moving the panel, and gives { move, drop }.
+function followPress(x, y, held, grab) {
+  if (!press || press.button || press.done) return;
+  if (arrived()) { press.drag?.drop(); press = null; return; } // it did get here, just late
+  if (performance.now() - press.at < 60 && held) return;
+  press.drag ??= grab(press.x, press.y);
+  press.drag.move(x, y);
+  if (held) return;
+  press.drag.drop();
+  press.done = true;
 }
 for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, () => { holding = false; }, true);
 
@@ -894,22 +912,27 @@ function setUpPanel() {
     else if (document.body.classList.contains('locked')) overlay.open();
     else overlay.lock();
   });
+  function grab(x, y) {
+    const from = panel.getBoundingClientRect();
+    const move = (toX, toY) => {
+      place.x = Math.min(Math.max(from.x + toX - x, 0), innerWidth - from.width);
+      place.y = Math.min(Math.max(from.y + toY - y, 0), innerHeight - from.height);
+      layout();
+    };
+    return { move, drop: save };
+  }
+  overlay.onHeld((x, y, held) => followPress(x, y, held, grab));
   $('panel-bar').addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
     e.preventDefault();
-    const from = panel.getBoundingClientRect();
-    const move = (ev) => {
-      if (!ev.buttons) { stop(); return; }
-      place.x = Math.min(Math.max(from.x + ev.clientX - e.clientX, 0), innerWidth - from.width);
-      place.y = Math.min(Math.max(from.y + ev.clientY - e.clientY, 0), innerHeight - from.height);
-      layout();
-    };
+    const drag = grab(e.clientX, e.clientY);
+    const move = (ev) => { if (ev.buttons) drag.move(ev.clientX, ev.clientY); else stop(); };
     // Minimized, the window doesn't have the keyboard, and setPointerCapture doesn't hold there. It covers the
     // whole screen, so listening on all of it does the same.
     const stop = () => {
       removeEventListener('pointermove', move);
       for (const type of ['pointerup', 'pointercancel']) removeEventListener(type, stop);
-      save();
+      drag.drop();
     };
     addEventListener('pointermove', move);
     for (const type of ['pointerup', 'pointercancel']) addEventListener(type, stop);
