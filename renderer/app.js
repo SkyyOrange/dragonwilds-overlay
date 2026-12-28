@@ -423,10 +423,13 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type
 const arrows = [];
 
 let hasMod = false;
+let screenName = ''; // which menu, if the mod can tell
 let inMenu = false; // or in no world at all, such as at the game's main menu
 const showInMenu = () => {
   document.body.classList.toggle('in-menu', inMenu && settings.mini.hideInMenus);
-  document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus);
+  // The map is on another page of the same menu as skills and quests, so go by whether it's really in sight.
+  const mapThere = gameMapOpen && performance.now() - lostAt < PINS_MS;
+  document.body.classList.toggle('pins-in-menu', inMenu && settings.pins.hideInMenus && screenName !== 'inventory' && !mapThere);
 };
 let playerAt = null;
 let playing = false; // the mod is running and in a world
@@ -437,6 +440,7 @@ function showPlayer(where) {
   playerAt = where;
   if (where) hasMod = true;
   inMenu = where ? where.menu : hasMod;
+  screenName = where?.screen ?? '';
   $('mod-old').hidden = !where?.old;
   if (document.body.classList.contains('locked') && !holding) {
     // Back to playing with the mouse still on the title. Let go, to see whether the game shows a pointer.
@@ -617,7 +621,9 @@ function startOrStopPlacing(want) {
 // ---- Is the game's map open? ---------------------------------------------------
 // The overlay opens and closes with it, and while hidden leaves a button on it.
 const GONE_MS = 2000; // the map can be lost for a moment while it moves
+const PINS_MS = 4000; // pinned recipes stay this long after the map was last recognised
 let gameMapOpen = false;
+let lostAt = Infinity; // when the map stopped being recognised
 let gone; // timer
 let closedAt = -Infinity; // when the mod said that the game's screen closed
 
@@ -627,6 +633,7 @@ function setGameMap(value) {
   if (value === gameMapOpen) return;
   gameMapOpen = value;
   document.body.classList.toggle('on-map', value);
+  showInMenu();
   overlay.gameMap(value);
 }
 
@@ -649,6 +656,8 @@ function seeGameMap(result) {
     if (gameMapOpen) gone ??= setTimeout(mapGone, GONE_MS);
   // A picture from just before it closed can still arrive. Opened again at once, the mod says so.
   } else if ((inMenu && result.at > closedAt) || performance.now() - closedAt > GONE_MS) setGameMap(true);
+  lostAt = result.view ? Infinity : Math.min(lostAt, performance.now());
+  showInMenu();
   if (following) placeOnGameMap(result);
 }
 

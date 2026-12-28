@@ -1,4 +1,4 @@
--- Version 2
+-- Version 3
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map.
@@ -65,6 +65,57 @@ local function menuOpen(controller, pawn)
     or isBuilding(controller) or isBuilding(pawn)
 end
 
+-- Which one it is. Pinned recipes stay up in the inventory. These parts of the game's screens tell them apart,
+-- as found with Ctrl+F9 on 2026-12-28. The game shows more than one of them at a time.
+local PARTS = {
+  WBP_Building_MainPanel_C = "build", WBP_Panel_Building_C = "build",
+  WBP_WorldActorInventory_MainPanel_C = "chest", WBP_Panel_C = "craft", WBP_DominionMinimap_C = "map",
+  WBP_Inventory_MainPanel_C = "items", WBP_Inventory_EquipmentBar_C = "gear", WBP_HUD_Compass_C = "compass",
+}
+local parts = nil -- { { kind, widget } }, kept because looking through all widgets takes a while
+
+local function findParts()
+  parts = {}
+  for _, widget in ipairs(FindAllOf("UserWidget") or {}) do
+    if valid(widget) then
+      local kind = PARTS[widget:GetClass():GetFName():ToString()]
+      if kind then parts[#parts + 1] = { kind, widget } end
+    end
+  end
+end
+
+local function lookAtParts()
+  local on = {}
+  for _, part in ipairs(parts) do
+    if not valid(part[2]) then parts = nil; return nil end
+    if part[2]:IsVisible() then on[part[1]] = true end
+  end
+  if on.build or on.chest or on.craft then return "menu", on end
+  if on.map then return "map", on end
+  if on.items and on.gear and on.compass then return "inventory", on end
+  return "menu", on
+end
+
+local since = 0 -- how many turns a menu has been open
+
+local function whichMenu()
+  since = since + 1
+  if not parts then findParts() end
+  local screen, on = lookAtParts()
+  -- The game may only make a screen when it's first opened.
+  if (not screen or screen == "menu") and since == 4 then
+    findParts()
+    screen, on = lookAtParts()
+  end
+  if since == 6 and on then
+    local names = {}
+    for name in pairs(on) do names[#names + 1] = name end
+    table.sort(names)
+    log("Screen taken for " .. screen .. ": " .. table.concat(names, " "))
+  end
+  return screen or "menu"
+end
+
 -- Ctrl+F9 writes down what is on screen, to teach a later version to recognise it.
 local function describeScreen()
   local controller = UEHelpers:GetPlayerController()
@@ -102,12 +153,20 @@ local function writePosition(controller, pawn)
   local facing = pawn:K2_GetActorRotation()
   local ok, menu = pcall(menuOpen, controller, pawn)
   if not ok then log("Couldn't tell whether a menu is open: " .. tostring(menu)) end
+  local screen = "play"
+  if ok and menu then
+    local found, name = pcall(whichMenu)
+    if not found then log("Couldn't tell which menu is open: " .. tostring(name)); parts = nil end
+    screen = found and name or "menu"
+  else
+    since = 0
+  end
   -- Opened each time so the overlay can read it in between. Fails quietly if the overlay has never run.
   local file = io.open(folder .. "position.txt", "w")
   if not file then return end
   count = count + 1
   file:write(string.format("%.1f %.1f %.1f %.1f %d %s end\n", at.X, at.Y, at.Z, facing.Yaw, count,
-    ok and menu and "menu" or "play"))
+    screen))
   file:close()
 end
 

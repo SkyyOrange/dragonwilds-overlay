@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.18.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.18.3 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -43,7 +43,7 @@ README.md covers how to run, test and build it.
 | `renderer/follow.js`, `renderer/tracker.js` | Capture the screen at about 960 pixels wide, and the worker that runs the recognition |
 | `renderer/minimap.js` | The minimap: a second Leaflet map with its own copy of each marker layer |
 | `src/position.js` | Reads the mod's file ten times a second, drops it after 3 seconds without a change |
-| `mod/DragonwildsOverlay/Scripts/main.lua` | The mod. Writes one line, `x y z yaw count play|menu end`, to `%LOCALAPPDATA%\DragonwildsOverlay\position.txt` |
+| `mod/DragonwildsOverlay/Scripts/main.lua` | The mod. Writes one line, `x y z yaw count play|inventory|map|menu end`, to `%LOCALAPPDATA%\DragonwildsOverlay\position.txt` |
 | `src/presence.js` | Asks Windows which program is in front (with the `koffi` package) and combines that with the mod's report. `watchGame` in `src/main.js` hides and restores the overlay |
 | `src/modinstall.js`, `src/unzip.js` | Find the game, compare the mod's version, install and remove it. `LOADER` pins one UE4SS file by its SHA-256. **Raise `-- Version` in `main.lua` with every change to the mod**, or nobody gets it |
 | `src/update.js`, `build/installer.nsh` | Finds and downloads a newer version and starts its installer, which replaces the installed one and opens it. The download must match the SHA-256 that GitHub gives for it. A 0.14.x single .exe starts the installer with `--replaces=<itself>`. The installer writes that down in `started-as.txt` and the new app deletes the old .exe and the download |
@@ -119,10 +119,12 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - On 0.18.1 the owner reported no problems with dragging the minimized bar over the map, and that the expanded panel "minimizes on its own" after 5 to 10 seconds of moving around the map. The log showed why: the map wasn't recognised for 2 seconds while the mod still reported a menu, and that counted as closed. Since 0.18.2 it stays open until the mod says the menu closed (`mapGone`). Without the mod, 2 seconds still count. The log of that session has no lost presses, so they come and go.
 - Opening the game's map again within 2 seconds of closing it, and holding it still, left the overlay thinking it was closed. Found by a test on 2026-12-28 and fixed in 0.18.0 (`seeGameMap`).
 
+- The owner pressed Ctrl+F9 in five of the game's screens on 2026-12-28. Most widgets call themselves visible all the time, but a few tell the screens apart: `WBP_Inventory_MainPanel_C`, `WBP_Inventory_EquipmentBar_C` and `WBP_HUD_Compass_C` together for the inventory, `WBP_WorldActorInventory_MainPanel_C` also there for a chest, `WBP_Panel_C` (and no compass) for a crafting bench, `WBP_Building_MainPanel_C` for the build menu, and `WBP_DominionMinimap_C` for the map. The map shares its menu with skills, quests, prayers and spells, and those can't be told apart this way, so the overlay goes by whether it recognises the map itself (`mapThere` in `renderer/app.js`). `PARTS` and `whichMenu` in `main.lua` hold the rules, and `mod-log.txt` gets a line "Screen taken for ..." for each combination seen.
+
 ## Owner's decisions
 
 - Ingredients in pinned recipes should open in the recipe window "just like how if you click the main item it brings it up" (asked 2026-12-28). Built in 0.18.2, also while minimized, where the box takes the mouse only on its names.
-- "Can we keep the pinned recipes stay open with map and inventory only open? Close it when build or any other menu is opened" (asked 2026-12-28). **Not built yet.** The mod only says "menu", so it has to learn to tell the inventory apart. The owner was asked to press Ctrl+F9 in the inventory, the map, build mode, a crafting bench and a chest. That writes `screen-<time>.txt` files in `%LOCALAPPDATA%\DragonwildsOverlay`, whose `widget` lines name what's on screen.
+- "Can we keep the pinned recipes stay open with map and inventory only open? Close it when build or any other menu is opened" (asked 2026-12-28). Built in 0.18.3 with version 3 of the mod, for the minimized overlay. With the list expanded, the box still always shows, so it can be moved.
 
 - Downloads should hold only the installer: "delete the other files with the installer that's unneeded" and "No extra folders" (asked 2026-12-27). Read by the assistant as the test builds' zip, which also had `dist`, `mod` and `shots` folders. Release pages already had only the .exe, next to the source code archives that GitHub adds by itself.
 - Dragging the panel and opening recipes should work "in inventory or other screens. not just map" (asked 2026-12-27).
@@ -189,7 +191,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Not tested or unfinished
 
 - **0.18.1's dragging has not been tried in the real game.** The game may get the same press and move its own map along. The "didn't arrive" lines in the owner's `overlay-log.txt` should now say why the presses get lost. If the game is holding the mouse or is what's under it, fix that and the detour can go.
-- Version 2 of the mod was tried only against a stand-in for UE4SS (not in the repository), where the number of icons never dropped below the old list while a new one was put up. The game must be restarted once to load it.
+- Screens the owner didn't show, such as the pause menu, chat and other stations, could look like the inventory to the mod, and pinned recipes would then stay up there. The "Screen taken for" lines in `mod-log.txt` help to find that out. Pinned recipes also stay for up to 4 seconds after going from the map to another page of that menu.
+- Versions 2 and 3 of the mod were tried only against a stand-in for UE4SS (not in the repository), where the number of icons never dropped below the old list while a new one was put up. The game must be restarted once to load it.
 
 - **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).
 - **That lost mouse moves are what the owner ran into is an inference**, from the log and because Alt+L cures it. The hook being dropped was not seen happening, also not when the app was kept busy on purpose.

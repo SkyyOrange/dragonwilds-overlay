@@ -250,5 +250,5 @@ dialog form { text-align: right; margin-top: 16px; }
 /* Like the minimap: the controls go while playing, and what is left stays where it was. */
 .locked #pins-bar, .locked .unpin { visibility: hidden; }
 .locked #pin-list { border-radius: 6px; }
-.pins-in-menu.locked #pins, .tracking.locked #pins, .aligning #pins { display: none; }
+.pins-in-menu.locked #pins, .aligning #pins { display: none; }
 button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; padding: 0; }

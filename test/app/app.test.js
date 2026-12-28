@@ -799,6 +799,16 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   await page.waitForTimeout(100);
   await page.evaluate(() => { inMenu = true; showInMenu(); });
   assert.ok(!(await page.isVisible('#pin-list')), 'hidden in menus');
+  // But not in the inventory, or while the game's map is in sight.
+  await page.evaluate(() => { screenName = 'inventory'; showInMenu(); });
+  assert.ok(await page.isVisible('#pin-list'), 'stays in the inventory');
+  await page.evaluate(() => { screenName = 'map'; showInMenu(); });
+  assert.ok(!(await page.isVisible('#pin-list')), 'hidden on the other pages of that menu');
+  await page.evaluate(() => { gameMapOpen = true; lostAt = Infinity; document.body.classList.add('tracking'); showInMenu(); });
+  assert.ok(await page.isVisible('#pin-list'), 'stays on the map');
+  await page.evaluate(() => { lostAt = performance.now() - 5000; showInMenu(); });
+  assert.ok(!(await page.isVisible('#pin-list')), 'hidden when it goes to another page');
+  await page.evaluate(() => { gameMapOpen = false; screenName = ''; document.body.classList.remove('tracking'); showInMenu(); });
   await page.evaluate(() => { inMenu = false; showInMenu(); });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('key', 'pinsKey'));
   await page.waitForSelector('#pins', { state: 'hidden' });
