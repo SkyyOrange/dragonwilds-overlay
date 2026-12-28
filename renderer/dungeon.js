@@ -1,5 +1,5 @@
 // The part of the minimap that shows dungeons: pictures from the game mod, a line where the player has walked,
-// and the vault cores, chests and anima vents that the mod has seen there.
+// and the vault cores, chests, anima vents and ore nodes that the mod has seen there.
 // Levels below the player are dark blue, and levels above are pale. Icons on other levels are faded and have an arrow.
 /* global L */
 (function () {
@@ -98,6 +98,12 @@
       const [what, rune] = kind.split('-');
       if (what === 'core') return { title: 'Vault core', icon: host.iconOf('Vault Core'), color: '#c792ea' };
       if (what === 'chest') return { title: 'Chest', icon: host.iconOf('Treasure Chest'), color: '#f2c14e' };
+      if (what === 'ore') {
+        // The wiki's names for them differ.
+        const names = ['Ore Node', 'Node', 'Rock', 'Deposit'].map((n) => `${rune} ${n}`);
+        const name = names.find((n) => host.iconOf(n) != null) ?? names[0];
+        return { title: name, icon: host.iconOf(name), color: '#d98e5f' };
+      }
       const title = rune ? `${rune} anima vent` : 'Anima vent';
       return { title, icon: host.iconOf(`${rune} Anima Vent`) ?? host.iconOf('Anima Vent'), color: '#5bc0eb' };
     }
@@ -105,7 +111,8 @@
     function drawThings() {
       marks.clearLayers();
       if (!at || !place.dungeons || !place.things) { marks.remove(); return; }
-      for (const [kind, x, y, z] of things) {
+      // Ore first, so that the rarer things lie over it.
+      for (const [kind, x, y, z] of [...things].sort((a, b) => b[0].startsWith('ore') - a[0].startsWith('ore'))) {
         if (Math.max(Math.abs(x - at.x), Math.abs(y - at.y)) > NEAR * SQUARE) continue;
         const level = levelOf(z, at.z - FEET);
         const { title, ...look } = describe(kind);

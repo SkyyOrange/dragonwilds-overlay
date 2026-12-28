@@ -1,7 +1,7 @@
 // Dungeon maps for the minimap. The optional game mod takes a picture from above of each square around the player,
 // because neither the game nor the wiki has maps of the dungeons. This asks for those pictures, tidies them up and keeps them.
 // dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
-// things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest and anima vent, then "end". Written by the mod.
+// things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest, anima vent and ore node, then "end". Written by the mod.
 // dungeon\<x>_<y>_<z>.png: written by the mod, and deleted here once read. z is how high the player was.
 // dungeon\<x>_<y>_<z>_under.png: written just before it, from below the player's floor. It shows only what is on lower levels.
 // Mods before version 7 write <x>_<y>.png, whatever the height.
@@ -185,7 +185,7 @@ function parseThings(text) {
   const lines = text.trim().split('\n').map((l) => l.trim());
   const at = /^at (-?\d+) (-?\d+)$/.exec(lines[0]);
   if (!at || lines.at(-1) !== 'end') return null;
-  const things = lines.slice(1, -1).map((l) => /^((?:core|chest|vent)(?:-[A-Za-z]+)?) (-?\d+) (-?\d+) (-?\d+)$/.exec(l)).filter(Boolean)
+  const things = lines.slice(1, -1).map((l) => /^((?:core|chest|vent|ore)(?:-[A-Za-z]+)?) (-?\d+) (-?\d+) (-?\d+)$/.exec(l)).filter(Boolean)
     .map(([, kind, x, y, z]) => [kind, Number(x), Number(y), Number(z)]);
   return { at: [Number(at[1]), Number(at[2])], things };
 }

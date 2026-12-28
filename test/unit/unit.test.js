@@ -319,10 +319,10 @@ test('things in dungeons are read when whole, and kept until they should be in s
   const { parseThings, mergeThings } = require('../../src/dungeon');
   assert.strictEqual(parseThings('at 0 0\ncore 1 2 3'), null);
   assert.strictEqual(parseThings(''), null);
-  const first = parseThings('at -150000 100000\r\ncore -150100 100000 -40\nvent-Fire -149000 100000 0\nchest -145000 100000 0\nother 1 2 3\nend\n');
-  assert.deepStrictEqual(first.things, [['core', -150100, 100000, -40], ['vent-Fire', -149000, 100000, 0], ['chest', -145000, 100000, 0]]);
+  const first = parseThings('at -150000 100000\r\ncore -150100 100000 -40\nvent-Fire -149000 100000 0\nchest -145000 100000 0\nore-Iron -150000 100900 7\nother 1 2 3\nend\n');
+  assert.deepStrictEqual(first.things, [['core', -150100, 100000, -40], ['vent-Fire', -149000, 100000, 0], ['chest', -145000, 100000, 0], ['ore-Iron', -150000, 100900, 7]]);
   const known = mergeThings([], first);
-  assert.strictEqual(known.length, 3);
+  assert.strictEqual(known.length, 4);
   // The chest is too far away to say it's gone. The same thing isn't kept twice when it's a bit off.
   const later = mergeThings(known, parseThings('at -150000 100000\ncore -150101 100001 -41\nend'));
   assert.deepStrictEqual(later.map((t) => t[0]), ['core', 'chest']);

@@ -1,4 +1,4 @@
--- Version 7
+-- Version 8
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -430,13 +430,21 @@ local function noteBackgrounds()
 end
 
 -- ---- Things in dungeons ----------------------------------------------------------
--- Writes things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest and anima vent, then "end".
+-- Writes things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest, anima vent and ore node, then "end".
 -- Going through everything in the game takes a moment, so one kind at a time, and only after walking a bit or waiting.
 local THINGS = {
   { kind = "core", class = "BP_Vault_Plinth_Core_C" },
   { kind = "chest", class = "BP_LootChest_Base_C" },
   { kind = "vent", class = "BP_AnimaVent_C" },
+  -- How these three are related isn't known. What is found twice is only written once.
+  { kind = "ore", class = "BP_OreNode_Base_C" },
+  { kind = "ore", class = "BP_OreNode_C" },
+  { kind = "ore", class = "BP_MiningRock_Base_C" },
 }
+-- The kinds of rock to show. Bluerite is how the game spells one of its files.
+local ORES = { Bluerite = "Blurite" }
+for _, ore in ipairs({ "Adamantite", "Blurite", "Clay", "Coal", "Copper", "Gold", "Granite", "Gypsum", "Iron", "Limestone",
+  "Luminite", "Mithril", "Runite", "Sandstone", "Silver", "Tin" }) do ORES[ore] = ore end
 local REACH = 30000 -- game units around the player. Dungeons lie further apart than they are wide.
 local WALK = 1000
 local WAIT = 30     -- seconds
@@ -464,6 +472,15 @@ local function ventRune(vent)
   return found
 end
 
+-- Which ore a node gives, from a name such as BP_OreNode_Iron_Large_A1_C. Nil for other rocks, and for nodes that are hidden.
+local function oreOf(node)
+  if node.bHidden == true then return nil end
+  local name = node:GetClass():GetFName():ToString()
+  local kind = name:match("^BP_OreNode_(%a+)") or name:match("^BP_MiningRock_(%a+)")
+  if not ORES[kind] then log("A rock that isn't shown: " .. name) end
+  return ORES[kind]
+end
+
 local function lookFor(thing, at)
   local started = os.clock()
   local rows = {}
@@ -472,8 +489,11 @@ local function lookFor(thing, at)
       local where = object:K2_GetActorLocation()
       local out = where.X < surface[1] or where.X > surface[2] or where.Y < surface[3] or where.Y > surface[4]
       if out and math.abs(where.X - at.X) < REACH and math.abs(where.Y - at.Y) < REACH then
-        local rune = thing.kind == "vent" and ventRune(object)
-        rows[#rows + 1] = string.format("%s %.0f %.0f %.0f", thing.kind .. (rune and "-" .. rune or ""), where.X, where.Y, where.Z)
+        local gives = nil
+        if thing.kind == "vent" then gives = ventRune(object) elseif thing.kind == "ore" then gives = oreOf(object) end
+        if gives or thing.kind ~= "ore" then
+          rows[#rows + 1] = string.format("%s %.0f %.0f %.0f", thing.kind .. (gives and "-" .. gives or ""), where.X, where.Y, where.Z)
+        end
       end
     end
   end
@@ -482,7 +502,7 @@ local function lookFor(thing, at)
   thing.time = os.time()
   local took = math.floor((os.clock() - started) * 1000)
   if took >= slowest + 5 then slowest = took; log("Looking for a " .. thing.kind .. " took " .. took .. " ms") end
-  if #rows > 0 then log("Found in a dungeon: " .. thing.kind) end
+  if #rows > 0 then log("Found in a dungeon: " .. thing.kind .. " (" .. thing.class .. ")") end
 end
 
 local function updateThings(at)
@@ -495,10 +515,13 @@ local function updateThings(at)
     end
   end
   local lines = { string.format("at %.0f %.0f", at.X, at.Y) }
+  local written = {}
   for _, thing in ipairs(THINGS) do
     -- Say nothing before each kind was looked for, or the overlay would take the others to be gone.
     if not thing.rows and not thing.failed then return end
-    for _, row in ipairs(thing.rows or {}) do lines[#lines + 1] = row end
+    for _, row in ipairs(thing.rows or {}) do
+      if not written[row] then written[row] = true; lines[#lines + 1] = row end
+    end
   end
   local file = io.open(folder .. "things.txt", "w")
   if not file then return end
@@ -530,6 +553,11 @@ local function finishPicture(pawn)
   log("Dungeon pictures are being taken.")
 end
 
+-- At other moments than the pictures, so that the game doesn't have to do both at once.
+local function lookForThings(pawn)
+  if surface and below >= 5 then updateThings(pawn:K2_GetActorLocation()) end
+end
+
 local function updateDungeon(pawn)
   readWanted()
   if not surface then return end
@@ -550,7 +578,6 @@ local function updateDungeon(pawn)
     local ok, problem = pcall(noteBackgrounds)
     if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
   end
-  if below % 4 == 0 then updateThings(at); return end -- not in the same turn as a picture
   if gaveUp then return end
   local square, record = nextSquare(at)
   if not square then return end
@@ -578,6 +605,9 @@ local function step()
     if not ok then log("Dungeon failed: " .. tostring(problem)) end
   elseif turn % 5 == 4 then
     ok, problem = pcall(finishPicture, pawn)
+    if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  elseif turn % 10 == 6 then
+    ok, problem = pcall(lookForThings, pawn)
     if not ok then log("Dungeon failed: " .. tostring(problem)) end
   end
 end

@@ -393,7 +393,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   const pictures = '#mini-map .leaflet-dungeon-pane img';
   const X = -60 * S;
   const Y = 40 * S;
-  fs.writeFileSync(path.join(folder, 'things.txt'), `at ${X + 2000} ${Y + 2000}\ncore ${X + 1500} ${Y + 1300} 0\nchest ${X + 3700} ${Y + 1400} 0\nvent-Fire ${X + 3400} ${Y + 3300} 0\nvent ${X + 1500} ${Y + 3300} 0\ncore 90000 90000 0\nend\n`);
+  fs.writeFileSync(path.join(folder, 'things.txt'), `at ${X + 2000} ${Y + 2000}\ncore ${X + 1500} ${Y + 1300} 0\nchest ${X + 3700} ${Y + 1400} 0\nvent-Fire ${X + 3400} ${Y + 3300} 0\nvent ${X + 1500} ${Y + 3300} 0\nore-Iron ${X + 2600} ${Y + 1300} 0\nore-Blurite ${X + 2600} ${Y + 3500} 0\nore-Granite ${X + 1500} ${Y + 2300} 0\ncore 90000 90000 0\nend\n`);
   const things = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.title) all.push(l.options.title); }); return all.sort(); });
   assert.strictEqual(await page.locator(pictures).count(), 4);
   assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), 6);
@@ -408,15 +408,15 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   assert.ok(Math.hypot(...off) < 3, `${off}`);
   assert.match(await page.locator('#mini-map .leaflet-dungeon-pane').evaluate((e) => e.style.filter), /brightness\([1-6]/);
   await stay(-59 * S, 41 * S, 600);
-  assert.deepStrictEqual(await things(), ['Anima vent', 'Chest', 'Fire anima vent', 'Vault core']);
-  assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent'].every((n) => icons.where[n] != null)));
+  assert.deepStrictEqual(await things(), ['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core']);
+  assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent', 'Blurite Ore Node'].every((n) => icons.where[n] != null)));
   await shot('dungeon');
   // Up some stairs, what was there is below. One square is known up there too.
   fs.writeFileSync(path.join(folder, 'dungeon', '-60_40_605.png'), picture(0, 0));
   await stay(-59 * S - 300, 41 * S - 500, 1500, 605);
   assert.strictEqual(await page.locator(pictures).count(), 1);
   assert.strictEqual(await page.locator('#mini-map .leaflet-dungeon-below-pane img').count(), 3);
-  assert.deepStrictEqual(await things(), ['Anima vent (below you)', 'Chest (below you)', 'Fire anima vent (below you)', 'Vault core (below you)']);
+  assert.deepStrictEqual(await things(), ['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core'].map((n) => `${n} (below you)`));
   await shot('dungeon-below');
   await stay(-59 * S, 41 * S, 1500);
   assert.strictEqual(await page.locator(pictures).count(), 4);
