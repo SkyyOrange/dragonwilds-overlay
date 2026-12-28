@@ -307,6 +307,8 @@ test('lower levels in dungeon pictures are told apart, and each height is kept',
   assert.strictEqual(got[0].name, '1_2_-500');
   assert.deepStrictEqual(got[0].gone.sort(), ['1_2', '1_2_-420']);
   assert.deepStrictEqual(dungeon.list(store).sort(), ['1_2_-500', '1_2_-900', '1_3_-500']);
+  // The mod is told, so that it doesn't take them again.
+  assert.deepStrictEqual(fs.readFileSync(path.join(folder, 'dungeon-kept.txt'), 'utf8').trim().split('\n').sort(), ['1_2_-500', '1_2_-900', '1_3_-500', 'end']);
   const { data } = PNG.sync.read(fs.readFileSync(path.join(store, '1_2_-500.png')));
   const pixel = (x, y) => [...data.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)];
   assert.deepStrictEqual([pixel(8, 8)[3], pixel(24, 8)[3]], [254, 255]);

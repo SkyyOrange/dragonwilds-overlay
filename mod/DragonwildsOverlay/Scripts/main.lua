@@ -1,4 +1,4 @@
--- Version 8
+-- Version 9
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -322,21 +322,24 @@ end
 -- leaves out the ceiling, looks straight down and takes a picture of each square near the player.
 -- The overlay asks for this in dungeons.txt: "on minX maxX minY maxY end" with the edges of the surface map, or "off end".
 -- Each picture is dungeon\<x>_<y>_<z>.png, counted in squares from the middle of the world. North is up. z is the player's height.
+-- The overlay lists the ones it has in dungeon-kept.txt, with "end" at the end. Those aren't taken again, because each one costs the game a moment.
 -- Just before it comes <x>_<y>_<z>_under.png, from below the player's floor. What is the same on both is on a lower level.
 local SQUARE = 2560     -- game units, the same as in the overlay's src/dungeon.js
-local PIXELS = 512
+local PIXELS = 256     -- on a minimap at its usual size and zoom, a square is about 150 pixels wide
 local ABOVE = 150       -- how far above the middle of the player the camera is
 local UNDER = 330       -- how far below the middle of the player the second picture is taken. Their feet are about 90 below.
 local OTHER_FLOOR = 250 -- a square is taken again when the player is this much higher or lower than every time before
-local AGAIN = 20        -- seconds until a square is taken a second time, in case it was still loading
+local EARLY = 20        -- looks after entering a dungeon, half a second each, in which it may still be loading
+local AGAIN = 20        -- seconds until a square that was taken early is taken a second time
 
 local surface = nil -- edges of the surface map, while pictures are wanted
-local taken = {}    -- "x_y" -> list of { z, at, times }, one for each height
+local taken = {}    -- "x_y" -> list of { z, again }, one for each height. again: when to take it once more, if ever
 local pending = nil -- { square, record }: the picture from below is taken, and this one comes next
 local below = 0     -- how many looks in a row the player has been in a dungeon
 local lastZ = 0
 local target = nil  -- what the camera draws on
 local gaveUp = false
+local longest = 0  -- ms
 
 local function readWanted()
   local file = io.open(folder .. "dungeons.txt", "r")
@@ -347,6 +350,20 @@ local function readWanted()
   local a, b, c, d = text:match("^on (-?%d+) (-?%d+) (-?%d+) (-?%d+) end")
   -- Anything else is still being written.
   if a then surface = { tonumber(a), tonumber(b), tonumber(c), tonumber(d) } end
+end
+
+-- Adds what the overlay has kept from other times.
+local function readKept()
+  local file = io.open(folder .. "dungeon-kept.txt", "r")
+  if not file then return end
+  local text = file:read("a") or ""
+  file:close()
+  for x, y, z in text:gmatch("(-?%d+)_(-?%d+)_(-?%d+)") do
+    local name, there = x .. "_" .. y, false
+    taken[name] = taken[name] or {}
+    for _, record in ipairs(taken[name]) do there = there or record.z == tonumber(z) end
+    if not there then table.insert(taken[name], { z = tonumber(z) }) end
+  end
 end
 
 -- The nearest square around the player that has no good picture from about this height yet, and its old record if there is one.
@@ -360,7 +377,7 @@ local function nextSquare(at)
         local off = math.abs(record.z - at.Z)
         if off <= OTHER_FLOOR and (not old or off < math.abs(old.z - at.Z)) then old = record end
       end
-      if not old or (old.times < 2 and os.time() - old.at >= AGAIN) then
+      if not old or (old.again and os.time() >= old.again) then
         local far = ((x + 0.5) * SQUARE - at.X) ^ 2 + ((y + 0.5) * SQUARE - at.Y) ^ 2
         if not best or far < bestFar then best, bestFar, bestOld = { x, y }, far, old end
       end
@@ -411,8 +428,15 @@ local function takePicture(square, pawn, height, name)
     set("CaptureSource", 7) -- plain colours without light, because dungeons are dark
     lens.TextureTarget = target
     lens:HideActorComponents(pawn, true)
+    local started = os.clock()
     lens:CaptureScene()
+    local drawn = os.clock()
     library:ExportRenderTarget(world, target, folder .. "dungeon", name .. ".png")
+    local ms = (os.clock() - started) * 1000
+    if ms >= longest + 5 then
+      longest = ms
+      log(string.format("A dungeon picture took %.0f ms, %.0f of them to save it", ms, (os.clock() - drawn) * 1000))
+    end
   end)
   camera:K2_DestroyActor()
   if not ok then error(problem, 0) end
@@ -538,18 +562,16 @@ local function tryPicture(square, pawn, height, name)
   return ok
 end
 
--- The second half of a picture, a moment after the first so that the game doesn't have to do both at once.
+-- The second half of a picture, half a second after the first so that the game doesn't have to do both at once.
 local function finishPicture(pawn)
-  if not pending or gaveUp then return end
   local square, record = pending[1], pending[2]
   pending = nil
-  if not surface then return end
   if not tryPicture(square, pawn, record.z + ABOVE, string.format("%d_%d_%d", square[1], square[2], record.z)) then return end
   local name = square[1] .. "_" .. square[2]
   taken[name] = taken[name] or {}
-  if record.times == 0 then table.insert(taken[name], record) end
-  record.times = record.times + 1
-  record.at = os.time()
+  if not record.taken then table.insert(taken[name], record) end
+  record.again = not record.taken and below < EARLY and os.time() + AGAIN or nil
+  record.taken = true
   log("Dungeon pictures are being taken.")
 end
 
@@ -575,13 +597,15 @@ local function updateDungeon(pawn)
   -- Give the dungeon a moment to load.
   if below < 5 or not steady then return end
   if below == 5 then
+    readKept()
     local ok, problem = pcall(noteBackgrounds)
     if not ok then log("Couldn't look for the game's own dungeon map: " .. tostring(problem)) end
   end
   if gaveUp then return end
+  if pending then finishPicture(pawn); return end
   local square, record = nextSquare(at)
   if not square then return end
-  record = record or { z = math.floor(at.Z + 0.5), at = 0, times = 0 }
+  record = record or { z = math.floor(at.Z + 0.5) }
   if tryPicture(square, pawn, record.z - UNDER, string.format("%d_%d_%d_under", square[1], square[2], record.z)) then
     pending = { square, record }
   end
@@ -602,9 +626,6 @@ local function step()
   if not ok then log("Icons failed: " .. tostring(problem)) end
   if turn % 5 == 2 then
     ok, problem = pcall(updateDungeon, pawn)
-    if not ok then log("Dungeon failed: " .. tostring(problem)) end
-  elseif turn % 5 == 4 then
-    ok, problem = pcall(finishPicture, pawn)
     if not ok then log("Dungeon failed: " .. tostring(problem)) end
   elseif turn % 10 == 6 then
     ok, problem = pcall(lookForThings, pawn)

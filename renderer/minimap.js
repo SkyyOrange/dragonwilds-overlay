@@ -23,9 +23,10 @@
       note.hidden = !note.textContent;
     }
     let inside = false; // the player is in a dungeon, or anywhere else off the surface map
-    const dungeon = Dungeon.create({ ...host, explain, markRadius: () => markRadius() }, map, place);
     host.tiles((value) => { trouble = value; explain(); }).addTo(map);
     const canvas = L.canvas({ padding: 0.4 });
+    // It draws on the same canvas, because only the topmost one notices the mouse.
+    const dungeon = Dungeon.create({ ...host, explain, canvas, markRadius: () => markRadius() }, map, place);
     const layers = new Map(); // entry id -> layer
     let radius = 0;
 

@@ -4,6 +4,7 @@
 // things.txt: "at x y" for the player, then "kind x y z" for each vault core, chest, anima vent and ore node, then "end". Written by the mod.
 // dungeon\<x>_<y>_<z>.png: written by the mod, and deleted here once read. z is how high the player was.
 // dungeon\<x>_<y>_<z>_under.png: written just before it, from below the player's floor. It shows only what is on lower levels.
+// dungeon-kept.txt: the names of the kept pictures and then "end", so that the mod doesn't take those again.
 // Mods before version 7 write <x>_<y>.png, whatever the height.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -22,6 +23,11 @@ function ask(on, folder = FOLDER) {
   // Version 4 of the mod goes by this name and takes its pictures sideways. It may run until the game is restarted.
   fs.rmSync(path.join(folder, 'dungeon.txt'), { force: true });
   fs.writeFileSync(path.join(folder, 'dungeons.txt'), on ? `on ${SURFACE.join(' ')} end\n` : 'off end\n');
+}
+
+// store: where the pictures are kept.
+function tellKept(store, folder = FOLDER) {
+  fs.writeFileSync(path.join(folder, 'dungeon-kept.txt'), `${[...list(store), 'end'].join('\n')}\n`);
 }
 
 // The game writes each picture over the last one in a bigger file, so anything can follow the end. Null while it isn't all there.
@@ -63,7 +69,7 @@ function tidy(png) {
 }
 
 const LOWER = 254; // how opaque lower levels are. It can't be seen, but tells them from the player's level.
-const AROUND = 4; // pixels on each side that are compared too, because single ones can be alike by chance
+const AROUND = 3; // pixels on each side that are compared too, because single ones can be alike by chance
 
 // Makes what is on lower levels dark and blue. raw and under: both pictures' data as the game made them. png: the first one, tidy.
 // Returns how much of what is there is lower.
@@ -149,6 +155,7 @@ function watch({ tell, note, store, folder = FOLDER }) {
         const gone = replaced(name, list(store));
         for (const other of gone) fs.rmSync(path.join(store, `${other}.png`), { force: true });
         tell({ name, url: asUrl(buffer), light, gone });
+        tellKept(store, folder);
       }
     } catch (e) {
       // Probably still being written. A damaged one shouldn't hold up the others for good.
@@ -223,4 +230,4 @@ function watchThings({ tell, file, folder = FOLDER }) {
   return { get: () => known, stop: () => clearInterval(timer) };
 }
 
-module.exports = { SQUARE, SURFACE, ask, tidy, dimLower, replaced, watch, list, load, parseThings, mergeThings, watchThings };
+module.exports = { SQUARE, SURFACE, ask, tellKept, tidy, dimLower, replaced, watch, list, load, parseThings, mergeThings, watchThings };

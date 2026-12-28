@@ -67,7 +67,7 @@ function start() {
 
 const dungeonStore = () => path.join(app.getPath('userData'), 'dungeons');
 function askDungeons(on = settings.mini.on && settings.mini.dungeons) {
-  try { dungeon.ask(on); } catch (e) { note(`couldn't ask for dungeon pictures: ${e.message}`); }
+  try { dungeon.ask(on); if (on) dungeon.tellKept(dungeonStore()); } catch (e) { note(`couldn't ask for dungeon pictures: ${e.message}`); }
 }
 
 function createWindow() {

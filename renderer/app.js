@@ -402,7 +402,18 @@ function checkMouse(x, y, actual) {
   else if (alone === 'settings') setThrough(!at?.closest('#settings, #mini'), actual);
   else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')), actual);
 }
-addEventListener('mousemove', (e) => { if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
+let felt = [NaN, NaN]; // where a real move last reached us
+addEventListener('mousemove', (e) => { if (e.isTrusted) felt = [e.clientX, e.clientY]; if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
+// While the mouse goes through to the game, its moves don't always reach us. The icons' names need them, so this makes up for it.
+let under = null; // what the last made-up move was over
+function feelMouse(x, y) {
+  if (Math.hypot(x - felt[0], y - felt[1]) < 3) { under = null; return; }
+  const at = document.elementFromPoint(x, y);
+  const event = (type) => new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, relatedTarget: at });
+  if (under && under !== at) under.dispatchEvent(event('mouseout'));
+  under = at;
+  at?.dispatchEvent(event('mousemove'));
+}
 let pressedAt = -Infinity; // when a press last reached us
 addEventListener('pointerdown', () => { holding = true; pressedAt = performance.now(); }, true);
 
@@ -988,6 +999,7 @@ async function init() {
     if (passing) holding = false; // nothing of ours can be held then
     mouseAt = [x, y];
     checkMouse(x, y, passing);
+    if (passing) feelMouse(x, y);
     if (pressed) checkPress(x, y);
   });
   overlay.onPointer((value) => {

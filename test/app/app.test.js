@@ -74,6 +74,16 @@ test('ticking an entry draws it and hovering names it', async () => {
   await page.mouse.move(at.x, at.y);
   await page.waitForSelector('.leaflet-tooltip');
   assert.match(await page.textContent('.leaflet-tooltip'), /Garou King/);
+  // While the mouse goes through to the game, its moves may only be known from the main process.
+  await page.waitForTimeout(50); // Leaflet skips moves that come too soon after another
+  await page.mouse.move(at.x + 200, at.y + 200);
+  await page.waitForFunction(() => !document.querySelector('.leaflet-tooltip'));
+  const tell = async (x, y) => { await app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0].webContents.send('mouse', ...to, true, false), [x, y]); await page.waitForTimeout(60); };
+  await tell(at.x - 2, at.y);
+  await tell(at.x, at.y);
+  await page.waitForSelector('.leaflet-tooltip', { timeout: 2000 });
+  await tell(at.x + 150, at.y + 100);
+  await page.waitForFunction(() => !document.querySelector('.leaflet-tooltip'), null, { timeout: 2000 });
 });
 
 test('ticking something far down the list leaves the panel whole', async () => {
@@ -373,6 +383,9 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   await page.click('#open-settings');
   await stay(60000, 90000, 500);
   const zoom = await page.evaluate(() => mini.map.getZoom());
+  // Something on the surface is drawn before the first dungeon.
+  const [px, py] = await page.evaluate(() => { const e = entries.find((x) => x.name === 'Garou King'); if (!active.has(e.id)) enable(e); return e.points[0]; });
+  await page.waitForTimeout(200);
   // A made-up dungeon: a floor with walls around it, dark and see-through as the game might save it.
   const { PNG } = require('pngjs');
   const picture = (x, y) => {
@@ -411,6 +424,30 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   assert.deepStrictEqual(await things(), ['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core']);
   assert.ok(await page.evaluate(() => ['Vault Core', 'Treasure Chest', 'Fire Anima Vent', 'Anima Vent', 'Blurite Ore Node'].every((n) => icons.where[n] != null)));
   await shot('dungeon');
+  // Hovering names each of them.
+  const named = async (titles) => {
+    for (const title of titles) {
+      const spot = await page.evaluate((t) => {
+        let found = null;
+        const box = document.getElementById('mini-map').getBoundingClientRect();
+        mini.map.eachLayer((l) => {
+          if (!l.getLatLng || !l._renderer || (t && l.options.title !== t)) return;
+          const at = mini.map.latLngToContainerPoint(l.getLatLng());
+          if (at.x > 20 && at.y > 20 && at.x < box.width - 20 && at.y < box.height - 20) found ??= [box.x + at.x, box.y + at.y];
+        });
+        return found;
+      }, title);
+      assert.ok(spot, `${title} isn't on the minimap`);
+      await page.mouse.move(spot[0] + 30, spot[1] + 30);
+      await page.waitForTimeout(50);
+      await page.mouse.move(...spot);
+      await page.waitForTimeout(50);
+      await page.mouse.move(spot[0] + 1, spot[1]);
+      await page.waitForSelector('#mini-map .leaflet-tooltip', { timeout: 2000 });
+      if (title) assert.strictEqual(await page.textContent('#mini-map .leaflet-tooltip'), title);
+    }
+  };
+  await named(['Anima vent', 'Blurite Ore Node', 'Chest', 'Fire anima vent', 'Granite Deposit', 'Iron Ore Node', 'Vault core']);
   // Up some stairs, what was there is below. One square is known up there too.
   fs.writeFileSync(path.join(folder, 'dungeon', '-60_40_605.png'), picture(0, 0));
   await stay(-59 * S - 300, 41 * S - 500, 1500, 605);
@@ -428,6 +465,10 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
   assert.strictEqual(await page.locator(pictures).count(), 0);
   assert.deepStrictEqual(await things(), []);
   assert.strictEqual(await page.evaluate(() => mini.map.getZoom()), zoom);
+  // Up to 0.19.4, the icons on the surface had no names any more after a dungeon.
+  await stay(px + 1500, py + 1500, 500);
+  await named([null]);
+  await stay(60000, 90000, 300);
   // Coming back, they're still known. They can be switched off, and the mod is told.
   await stay(-60 * S + 700, 40 * S + 800, 1000);
   assert.strictEqual(await page.locator(pictures).count(), 4);

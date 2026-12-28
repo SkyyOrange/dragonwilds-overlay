@@ -91,7 +91,6 @@
     let things = []; // [kind, x, y, z]
     const marks = L.featureGroup();
     marks.bindTooltip((mark) => mark.options.title, { sticky: true, direction: 'top', offset: [0, -8] });
-    const canvas = L.canvas({ padding: 0.4 });
     host.dungeonThings().then((list) => { if (!things.length) setThings(list); });
 
     function describe(kind) {
@@ -116,7 +115,7 @@
         if (Math.max(Math.abs(x - at.x), Math.abs(y - at.y)) > NEAR * SQUARE) continue;
         const level = levelOf(z, at.z - FEET);
         const { title, ...look } = describe(kind);
-        marks.addLayer(new host.Mark([y, x], { renderer: canvas, radius: host.markRadius(), group: 'places', ...look, level,
+        marks.addLayer(new host.Mark([y, x], { renderer: host.canvas, radius: host.markRadius(), group: 'places', ...look, level,
           title: level === 'same' ? title : `${title} (${level} you)` }));
       }
       marks.addTo(map);
