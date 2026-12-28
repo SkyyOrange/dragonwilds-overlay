@@ -190,8 +190,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.18.1's dragging has not been tried in the real game.** The game may get the same press and move its own map along. The "didn't arrive" lines in the owner's `overlay-log.txt` should now say why the presses get lost. If the game is holding the mouse or is what's under it, fix that and the detour can go.
-- Screens the owner didn't show, such as the pause menu, chat and other stations, could look like the inventory to the mod, and pinned recipes would then stay up there. The "Screen taken for" lines in `mod-log.txt` help to find that out. Pinned recipes also stay for up to 4 seconds after going from the map to another page of that menu.
+- The owner tried 0.18.3 in the real game on 2026-12-28, said pinned recipes don't stay up in the Esc menu, "which is good", and asked to merge. They had no problems dragging the minimized bar over the map on 0.18.1. Why presses sometimes get lost is still open. The "didn't arrive" lines in the owner's `overlay-log.txt` should now say why the presses get lost. If the game is holding the mouse or is what's under it, fix that and the detour can go.
+- Screens the owner didn't show, such as chat and other stations, could look like the inventory to the mod, and pinned recipes would then stay up there. The "Screen taken for" lines in `mod-log.txt` help to find that out. Pinned recipes also stay for up to 4 seconds after going from the map to another page of that menu.
 - Versions 2 and 3 of the mod were tried only against a stand-in for UE4SS (not in the repository), where the number of icons never dropped below the old list while a new one was put up. The game must be restarted once to load it.
 
 - **It isn't certain that 0.17.1 fixes the owner's vanishing minimap**, because what the game reported at that moment isn't known. If it happens again, read `%LOCALAPPDATA%\DragonwildsOverlay\overlay-log.txt`. It has a line for each change of what decides whether the minimap shows. "mod menu, pointer no" for a long time while playing would mean that the mod is stuck on "menu" (`menuOpen` in `main.lua`).
