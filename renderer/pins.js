@@ -9,7 +9,7 @@
   }
 
   // place: { on, x, y, hideInMenus, items } from the settings, where items are ids of ways to make something.
-  // host: { picture(name, size), open(way), mini(), save() }.
+  // host: { picture(name, size), open(way), openItem(name), mini(), save() }.
   function create(ways, place, host) {
     const box = $('pins');
     const listeners = [];
@@ -40,7 +40,11 @@
       off.addEventListener('click', () => toggle(id));
       const facts = [w.at === 'Build Menu' ? 'Build menu' : w.at, w.qty > 1 && `makes ${w.qty}`].filter(Boolean).join(', ');
       return el('article', { className: 'pin' }, el('header', {}, name, off), el('small', { textContent: facts }),
-        ...w.mats.map(([mat, qty]) => el('p', {}, host.picture(mat, 24), el('b', { textContent: qty }), el('span', { textContent: mat }))));
+        ...w.mats.map(([mat, qty]) => {
+          const b = el('button', { className: 'pin-mat' }, host.picture(mat, 24), el('b', { textContent: qty }), el('span', { textContent: mat }));
+          b.addEventListener('click', () => host.openItem(mat));
+          return b;
+        }));
     }
 
     function draw() {

@@ -244,8 +244,9 @@ dialog form { text-align: right; margin-top: 16px; }
 .pin header { display: flex; align-items: center; gap: 6px; }
 .pin-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; background: none; border: 0; text-align: left; }
 .pin small { display: block; color: var(--dim); font-size: 13px; margin: 2px 0 4px; }
-.pin p { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
-.pin p b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
+.pin-mat { display: flex; width: 100%; align-items: center; gap: 8px; margin: 3px 0; padding: 0; background: none; border: 0; text-align: left; }
+.pin-name:hover b, .pin-mat:hover span { text-decoration: underline; }
+.pin-mat b { color: var(--gold); min-width: 20px; text-align: right; font-variant-numeric: tabular-nums; }
 /* Like the minimap: the controls go while playing, and what is left stays where it was. */
 .locked #pins-bar, .locked .unpin { visibility: hidden; }
 .locked #pin-list { border-radius: 6px; }

@@ -252,6 +252,7 @@
       ways,
       picture,
       open(w) { open(w.out, things.get(`${w.out}|${w.picture}`)); },
+      openItem: (name) => open(name),
       usePins(value) { pins = value; pins.onChange(() => { for (const fn of labels) fn(); }); },
       get shown() { return !box.hidden; },
       show(value) {

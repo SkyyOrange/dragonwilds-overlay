@@ -775,6 +775,13 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   await page.mouse.up();
   const after = await page.locator('#pins').boundingBox();
   assert.deepStrictEqual([after.x - before.x, after.y - before.y].map(Math.round), [-100, -50]);
+  // Each thing in it opens in the recipe window.
+  await page.click('.pin-mat:has-text("Leather")');
+  assert.match(await page.textContent('#recipe-detail h3'), /^Leather/);
+  await page.click('#recipe-close');
+  await page.click('.pin-name:has-text("Bronze Sword")');
+  assert.match(await page.textContent('#recipe-detail h3'), /^Bronze Sword/);
+  await page.click('#recipe-close');
   await page.click('[aria-label="Unpin Bronze Bar"]');
   assert.strictEqual(await page.locator('.pin').count(), 1);
 
@@ -784,6 +791,12 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   assert.ok(await page.isVisible('#pin-list'));
   assert.ok(!(await page.isVisible('#pins-close')));
   await shot('pins');
+  // Minimized too, where the recipe window opens by itself.
+  await page.click('.pin-mat:has-text("Bronze Bar")');
+  await page.waitForSelector('body.peek #recipe-detail h3:has-text("Bronze Bar")');
+  await page.click('#recipe-close');
+  await page.waitForSelector('body.locked:not(.peek)');
+  await page.waitForTimeout(100);
   await page.evaluate(() => { inMenu = true; showInMenu(); });
   assert.ok(!(await page.isVisible('#pin-list')), 'hidden in menus');
   await page.evaluate(() => { inMenu = false; showInMenu(); });
@@ -1178,6 +1191,11 @@ test('stays minimized or expanded on the game\'s map as the player left it, and 
   let screen = 'menu';
   const alive = setInterval(() => fs.writeFileSync(file, `60000.0 90000.0 5.0 0.0 ${++n} ${screen} end\n`), 100);
   await page.waitForFunction(() => playing && inMenu);
+  // Moved to where it isn't recognised, the map is still open as long as the mod says so.
+  await js('close_()');
+  await page.waitForSelector('body:not(.tracking)');
+  await page.waitForTimeout(3000);
+  assert.ok(await search(), 'stays expanded');
   screen = 'play';
   await page.waitForSelector('body.locked:not(.on-map)', { timeout: 1500 });
   // Even if the map was still being tracked, the minimap is back.

@@ -374,10 +374,10 @@ function setThrough(value, actual = through) {
 function checkMouse(x, y, actual) {
   if (holding) return;
   const at = document.elementFromPoint(x, y);
-  // Minimized, only the panel's title takes the mouse, and not while the game is using it to look around. Any of these
+  // Minimized, only the panel's title and the things in pinned recipes take the mouse, and not while the game is using it to look around. Any of these
   // is enough to know it isn't: the mod can miss a screen, and a game can draw its own pointer.
   const free = pointer ?? !playing;
-  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel') && (free || inMenu || gameMapOpen)), actual);
+  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel, #pins button') && (free || inMenu || gameMapOpen)), actual);
   // Settings by itself may be open over the desktop, which can still be used around it.
   else if (alone === 'settings') setThrough(!at?.closest('#settings, #mini'), actual);
   else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')), actual);
@@ -393,14 +393,14 @@ let press = null; // { at, x, y, button, drag, done }
 const arrived = () => pressedAt > press.at - LATE_MS;
 
 function checkPress(x, y) {
-  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button');
+  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button');
   if (!on || through || !document.body.classList.contains('locked')) { press = null; return; }
   const mine = { at: performance.now(), x, y, button: on.id !== 'panel-bar' && on };
   press = mine;
   setTimeout(() => {
     if (press !== mine) return;
     if (arrived()) { press = null; return; }
-    overlay.pressLost(on.id);
+    overlay.pressLost(on.id || on.className);
     if (mine.button && document.body.classList.contains('locked')) mine.button.click();
     if (mine.button || mine.done) press = null;
   }, LATE_MS);
@@ -630,6 +630,12 @@ function setGameMap(value) {
   overlay.gameMap(value);
 }
 
+// Zoomed or moved to where it isn't recognised, the map is still open. The mod says when it really closes.
+function mapGone() {
+  gone = null;
+  if (!playing || !inMenu) setGameMap(false);
+}
+
 function menuClosed() {
   if (following) loseMap();
   closedAt = performance.now();
@@ -640,7 +646,7 @@ function menuClosed() {
 function seeGameMap(result) {
   if (result.error) { followFailed(result.error); return; }
   if (!result.view) {
-    if (gameMapOpen) gone ??= setTimeout(setGameMap, GONE_MS, false);
+    if (gameMapOpen) gone ??= setTimeout(mapGone, GONE_MS);
   // A picture from just before it closed can still arrive. Opened again at once, the mod says so.
   } else if ((inMenu && result.at > closedAt) || performance.now() - closedAt > GONE_MS) setGameMap(true);
   if (following) placeOnGameMap(result);
@@ -1029,10 +1035,16 @@ async function init() {
   });
   const pins = Pins.create(recipes.ways, settings.pins, {
     picture: recipes.picture,
-    open: (way) => { showRecipes(true); recipes.open(way); },
+    open: (way) => openRecipe(() => recipes.open(way)),
+    openItem: (name) => openRecipe(() => recipes.openItem(name)),
     mini: () => settings.mini, // where it will be while playing
     save: () => overlay.setSettings({ pins: settings.pins }),
   });
+  // Minimized, the recipe window opens by itself first.
+  let opening = null;
+  const openRecipe = (show) => {
+    if (document.body.classList.contains('locked')) { opening = show; overlay.recipes(); } else { showRecipes(true); show(); }
+  };
   recipes.usePins(pins);
   pins.onChange(() => { $('pins-on').checked = settings.pins.on; });
   $('pins-on').checked = settings.pins.on;
@@ -1058,6 +1070,8 @@ async function init() {
     document.body.classList.toggle('settings-alone', value === 'settings');
     panel.layout();
     recipes.show(value === 'recipes');
+    if (value === 'recipes') opening?.();
+    opening = null;
     $('recipes-toggle').setAttribute('aria-pressed', value === 'recipes');
     if (value === 'settings') openSettings();
     else closeSettings();

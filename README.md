@@ -61,7 +61,7 @@ Under Settings you can make the minimap round or see-through. With the mod it al
 
 Each item also shows where it comes from: what to gather it from, which mobs drop it, who sells it and for how much, and which chests or rewards hold it, with the chance of getting it. **Map** moves the overlay's map to the nearest one and pings every location. **Next place** goes to the next group, **Keep on map** ticks it in the list, and **Done** goes back to the recipe. The **Found or bought** category lists the things that have no recipe.
 
-**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
+**Pin to screen** keeps a recipe's ingredients on screen while you play. You can pin several. With the list open (Alt+L), drag the title of the box to move it, or **×** next to a recipe to remove it. Click the recipe or an ingredient to open it in the recipe window, also while minimized if the game shows a mouse pointer. **Alt+P** hides and shows the box. With the mod it also hides in menus and build mode, which you can turn off under Settings.
 
 ### Shortcuts
 
