@@ -6,6 +6,7 @@ This optional mod connects the overlay to the game:
 - It puts the markers you choose on the game's own map, so they move exactly with it.
 - It tells the overlay when a menu is open, so the minimap can hide.
 - It tells the overlay where the lodestones in your world are, so the minimap can show them.
+- It tells the overlay where the living enemies near you are, so the minimap can show them as red dots.
 - In dungeons it takes pictures of the rooms around you from above, which become the minimap's picture, and says where vault cores, chests, anima vents and ore nodes are.
 
 It works through small files in `%LOCALAPPDATA%\DragonwildsOverlay` on your computer. It doesn't change the game's files and sends nothing over the internet. The overlay works without it.
@@ -45,4 +46,4 @@ Look for `[DragonwildsOverlay]` in `Win64\ue4ss\UE4SS.log`. If it isn't there, t
 
 ## Playing with others
 
-Jagex's modding guidelines allow interface mods but not unfair advantages in multiplayer. Showing markers and your own position is meant to stay on the right side of that, but the decision is Jagex's. To be careful, remove it before joining other people's servers.
+Jagex's modding guidelines allow interface mods but not unfair advantages in multiplayer. Showing markers and your own position is meant to stay on the right side of that, but the decision is Jagex's. Enemy dots go further than that, so switch off **Show enemies near you** in the overlay's Settings before you play in a shared world. To be careful, remove the mod before joining other people's servers.
