@@ -1,8 +1,8 @@
--- Version 11
+-- Version 12
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
--- it takes pictures from above for the overlay's minimap. It also says where the lodestones in your world are.
+-- it takes pictures from above for the overlay's minimap. It also says where the lodestones in your world and the enemies near you are.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.
 local UEHelpers = require("UEHelpers")
 
@@ -780,6 +780,112 @@ end
 
 writeStones({}) -- those from last time may be of another world
 
+-- ---- Enemies ---------------------------------------------------------------------
+-- Writes enemies.txt ten times a second: a number that goes up, then "id x y z name" for each living enemy the game has loaded near
+-- the player, then "end". The overlay asks for it in enemies-wanted.txt: "on end" or "off end".
+-- Finding them means going through everything in the game, so that happens every 2 seconds. In between only those found are followed.
+local CREATURE = "DominionAICharacter" -- the game's own class that every creature comes from
+-- Creatures that aren't shown, by what comes after BP_AI_ in their class name. The animals are those the wiki calls not aggressive.
+local HARMLESS = { "^Chicken_Character", "^Cow_Character", "^Sheep_Character", "^BlueSheep_Character", "^Deer_Character",
+  "^Kebbit_", "^Magpie_Character", "^GyrFalcon_Character", "^Vulture_Character", "^Raven_Character", "^MagicalRaven_Character",
+  "^TrainingDummy_", "^tamed_", "^KalphiteFriend_" }
+local LOOK = 2 -- seconds
+
+local enemiesWanted = false
+local enemies = {}      -- those that are followed: { id, name, object, dead }
+local enemyIds = {}     -- address -> id, so that a dot stays the same one
+local lastId = 0
+local enemyPawn = nil   -- the player they were found for. Another one means another world, or a new life.
+local nextLook = 0
+local enemyCount = 0
+local longestLook = 0   -- ms
+
+local function writeEnemies(rows)
+  local file = io.open(folder .. "enemies.txt", "w")
+  if not file then return end
+  enemyCount = enemyCount + 1
+  file:write(enemyCount, "\n", table.concat(rows, "\n"), #rows > 0 and "\n" or "", "end\n")
+  file:close()
+end
+
+local function readEnemiesWanted()
+  local file = io.open(folder .. "enemies-wanted.txt", "r")
+  local text = file and file:read("a") or ""
+  if file then file:close() end
+  if text:match("^on end") then enemiesWanted = true
+  elseif enemiesWanted and (not file or text:match("^off end")) then
+    enemiesWanted = false
+    enemies, enemyIds, nextLook = {}, {}, 0
+    writeEnemies({})
+  end
+end
+
+-- What the game calls it on screen, or else something readable from its class name.
+local function enemyName(object, kind)
+  local name = try(function() return object:GetUserReadableName():ToString() end)
+  if type(name) ~= "string" or not name:find("%S") then
+    name = kind:gsub("_Character.*", ""):gsub("_", " "):gsub("(%l)(%u)", "%1 %2")
+  end
+  return (name:gsub("%s+", " "))
+end
+
+local function isDead(object)
+  local dead = try(function() return object:GetAiHealthComponent():IsDead() end)
+  if type(dead) ~= "boolean" then log("Enemies: couldn't tell whether one is dead."); return false end
+  return dead
+end
+
+local function findEnemies()
+  local started = os.clock()
+  local found, ids = {}, {}
+  for _, object in ipairs(FindAllOf(CREATURE) or {}) do
+    try(function()
+      if not valid(object) then return end
+      local kind = object:GetClass():GetFName():ToString():gsub("^BP_AI_", ""):gsub("^BP_", ""):gsub("_C$", "")
+      for _, pattern in ipairs(HARMLESS) do
+        if kind:find(pattern) then log("Not shown as an enemy: " .. kind); return end
+      end
+      local address = object:GetAddress()
+      local id = enemyIds[address]
+      if not id then lastId = lastId + 1; id = lastId end
+      ids[address] = id
+      local name = enemyName(object, kind)
+      found[#found + 1] = { id = id, name = name, object = object, dead = isDead(object) }
+      log("Shown as an enemy: " .. kind .. ", " .. name)
+    end)
+  end
+  enemies, enemyIds = found, ids
+  local ms = (os.clock() - started) * 1000
+  -- Slow computers look less often, so that this never takes more than about a fiftieth of the game's time.
+  nextLook = os.clock() + math.max(LOOK, ms / 1000 * 50)
+  if ms >= longestLook + 5 then
+    longestLook = ms
+    log(string.format("Looking for enemies took %.0f ms, with %d found", ms, #found))
+  end
+end
+
+local function updateEnemies(pawn, checkDead)
+  if not enemiesWanted then return end
+  local address = pawn:GetAddress()
+  if address ~= enemyPawn then enemyPawn = address; enemies, enemyIds, nextLook = {}, {}, 0 end
+  if os.clock() >= nextLook then findEnemies() end
+  local at = pawn:K2_GetActorLocation()
+  local rows = {}
+  for _, enemy in ipairs(enemies) do
+    try(function()
+      if not valid(enemy.object) or enemy.object.bHidden == true then return end
+      if checkDead then enemy.dead = isDead(enemy.object) end
+      if enemy.dead then return end
+      local where = enemy.object:K2_GetActorLocation()
+      if math.abs(where.X - at.X) > REACH or math.abs(where.Y - at.Y) > REACH then return end
+      rows[#rows + 1] = string.format("%d %.0f %.0f %.0f %s", enemy.id, where.X, where.Y, where.Z, enemy.name)
+    end)
+  end
+  writeEnemies(rows)
+end
+
+writeEnemies({})
+
 -- ---- Loop ----------------------------------------------------------------------
 local turn = 0
 
@@ -793,6 +899,9 @@ local function step()
   if not ok then log("Position failed: " .. tostring(problem)) end
   ok, problem = pcall(updateIcons, pawn, turn % 5 == 0)
   if not ok then log("Icons failed: " .. tostring(problem)) end
+  if turn % 10 == 1 then readEnemiesWanted() end
+  ok, problem = pcall(updateEnemies, pawn, turn % 5 == 3)
+  if not ok then log("Enemies failed: " .. tostring(problem)) end
   if turn % 5 == 2 then
     ok, problem = pcall(updateDungeon, pawn)
     if not ok then log("Dungeon failed: " .. tostring(problem)) end

@@ -53,6 +53,8 @@ With the [optional mod](mod/README.md) installed, the game itself draws the mark
 
 With the mod the minimap also shows the lodestones placed in your world, with a blue ring. In a shared world that includes other players' ones. You can switch them off under Settings.
 
+With the mod, living enemies near you show on the minimap as red dots that move. Peaceful animals are left out. Settings has a switch for this. Jagex doesn't allow mods that cheat in shared worlds, so switch it off before you play with others.
+
 In a dungeon there is no ready-made map, so with the mod the minimap draws one while you explore: it takes pictures of the rooms around you from above and keeps them for next time. A gold line shows where you've walked. Vault cores, chests, anima vents and ore nodes near you show as icons, including ones you've already used. Your own level shows in normal colours, lower levels in dark blue and higher ones pale, and icons on other levels have an arrow up or down. To stop this, turn off **Draw dungeons as you explore them** under Settings.
 
 Under Settings you can make the minimap round or see-through. With the mod it also hides in menus, at the game's main menu, and in build mode if the mod can recognise it.
