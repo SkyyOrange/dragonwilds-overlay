@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.21.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.22.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -22,7 +22,7 @@ Version 0.21.0 is a working Electron app for Windows. It is a transparent, alway
 - **Enemies on the minimap** (0.21.0, asked 2026-12-29, needs version 12 of the mod). Living enemies that the game has loaded near the player are red dots that move ten times a second, with their name on hover and a switch in Settings (`mini.enemies`). The owner confirmed it in the real game. See "How enemy dots work".
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
-- **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
+- **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Since 0.22.0 it also looks every 4 hours while it runs (`keepLooking` in `src/main.js`, `EVERY` in `src/update.js`), and asks once the game is closed. It brings each version up once per start. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
 - **Goes along with the game's map.** `seeGameMap` in `renderer/app.js` tells `src/main.js` when the map is on screen, in either view. `matchMap` minimizes an expanded panel when the map closes. If it was left expanded there (`mapWanted`), it expands again with the map, without taking the keyboard. With **Markers follow the game's map** off, none of this happens. With the mod, the end of a menu closes it at once. Without it, 2 seconds without seeing the map does.
 - **Stays on the game's screen** (0.16.0, `gameDisplay` and `moveToGame` in `src/main.js`): Windows says where the game's window is. It used to open on the mouse's screen, so going to a browser on another monitor could take the minimap there for good (reported by the owner). The mouse's screen now only counts when the game isn't open.
 - Appears only while the player is in the game (`onlyInGame` setting). Shortcuts are released the rest of the time. Its tray icon opens it anywhere.
@@ -169,6 +169,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Owner's decisions
 
+- Offered a check every few hours that asks once they're out of the game, instead of only at the start: "do that then merge" (2026-12-29). Built in 0.22.0.
 - "is it possible to have enemies pop up on the mini map as little red dots moving?" (asked 2026-12-29). Built in 0.21.0, on by default. Read as a request to build it.
 - "can you have my minimap show my lodestones I have places on the world?" (asked 2026-12-29). Built in 0.20.0, on by default. Only the minimap shows them, because only that was asked for. The blue ring is our choice.
 
@@ -237,7 +238,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The owner's leftover `dwmapi.dll` is assumed to be UE4SS's own, from deleting only the `ue4ss` folder. The file itself hasn't been seen.
 - The owner asked for the old version to be deleted after updating to 0.14.1, which should already have done that. Why it stayed isn't known. It may have been an even older .exe, or a renamed one, which are left alone on purpose.
 - The single .exe is no longer offered, so there is only one thing to download.
-- Update checks happen only at the start, because a question in the middle of play would be in the way.
+- For the update check while running, "out of the game" is taken to mean that the game is closed, not just behind another window, because the update restarts the overlay and may bring a new mod. The 4 hours are our choice. If the check at the start finds something, it still asks straight away, even with the game open.
 - The SHA-256 check catches damaged downloads. It can't protect against someone who gets into the GitHub account, and nothing is signed.
 - "In maps" is taken to mean the game's map screen, not normal play or the main menu. Closing the map also closes an overlay that was opened on it. **On game map** is now the view for new installs, because our own map would cover the game's one when it opens. Saved choices are kept.
 - "Automatically" is built as one question at the start, then no more steps, because it adds other people's software to the game's folder and matters in multiplayer. Updates of the overlay's own mod don't ask.

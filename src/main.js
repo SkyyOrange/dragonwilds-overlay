@@ -67,7 +67,10 @@ function start() {
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
-  checkMod().finally(() => { if (settings.updates) checkUpdate(); });
+  checkMod().finally(async () => {
+    if (settings.updates) await checkUpdate();
+    keepLooking();
+  });
   if (away) globalShortcut.unregisterAll();
 }
 
@@ -211,6 +214,8 @@ async function installMod() {
 // ---- New versions ------------------------------------------------------------
 let updateState = {}; // text, and version if there is a newer one, and busy
 let found = null; // the newer version, from update.js
+let offered = ''; // the version the player was already told about since the start
+let lookedAt = 0; // when GitHub was last asked
 const downloads = () => path.join(app.getPath('temp'), update.FOLDER);
 
 function setUpdate(change) {
@@ -218,8 +223,9 @@ function setUpdate(change) {
   win.webContents.send('update', updateState);
 }
 
-// asked: the player pressed the button, so always answer.
-async function checkUpdate(asked = false) {
+// asked: the player pressed the button, so always answer. later: only look, because keepLooking asks when it's a good moment.
+async function checkUpdate(asked = false, later = false) {
+  lookedAt = Date.now();
   setUpdate({ busy: true, text: 'Looking for a new version…' });
   let text = '';
   try {
@@ -231,11 +237,26 @@ async function checkUpdate(asked = false) {
     text = 'Couldn\'t look for a new version. Check your internet connection.';
   }
   setUpdate({ busy: false, text, version: found?.version });
-  if (found && !asked && settings.skipVersion !== found.version) await offerUpdate();
+  if (found && asked) offered = found.version;
+  if (found && !asked && !later && settings.skipVersion !== found.version) await offerUpdate();
+}
+
+// While the overlay runs, looks again every few hours. A question would be in the way of playing, so it waits until the game is closed.
+// Each version is only brought up once until the next start.
+async function keepLooking() {
+  try {
+    if (!quitting && settings.updates && !updateState.busy) {
+      if (Date.now() - lookedAt >= update.EVERY) await checkUpdate(false, true);
+      const playing = seen?.running || mod.alive;
+      if (found && !playing && settings.updates && !updateState.busy && ![offered, settings.skipVersion].includes(found.version)) await offerUpdate();
+    }
+  } catch (e) { console.error('Looking for a new version failed:', e.message); }
+  if (!quitting) setTimeout(keepLooking, update.TICK);
 }
 
 async function offerUpdate() {
   const { version } = found;
+  offered = version;
   const options = {
     type: 'question', title: 'Dragonwilds Overlay', message: 'There\'s a new version out. Want to update?',
     detail: `You have ${app.getVersion()}. The new one is ${version}. The overlay downloads it and restarts. Your settings stay.`,
