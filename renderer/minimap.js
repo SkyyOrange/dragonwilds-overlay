@@ -29,8 +29,8 @@
     const dungeon = Dungeon.create({ ...host, explain, canvas, markRadius: () => markRadius() }, map, place);
     const layers = new Map(); // entry id -> layer
     let radius = 0;
-    let placed = []; // [x, y, z] of the lodestones in the player's world
-    const stones = L.featureGroup().bindTooltip('Placed lodestone', { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
+    let lodestones = { placed: [], permanent: [] }; // lists of [x, y, name]
+    const stones = L.featureGroup().bindTooltip((mark) => mark.options.title, { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
 
     const markRadius = () => Math.round(host.badgeRadius(map.getZoom()) * 0.85);
 
@@ -126,16 +126,16 @@
       stones.bringToFront();
     }
 
-    // Those that players placed. They don't depend on what is ticked in the list.
+    // The game's own have a gold ring, and those that players placed a blue one, on top. They don't depend on what is ticked in the list.
     function drawLodestones() {
       stones.clearLayers();
       if (!place.lodestones) return;
-      for (const [x, y] of placed) {
-        stones.addLayer(new host.Mark([y, x], { renderer: canvas, radius: markRadius(), color: '#4fd1ff', group: 'places', icon: host.iconOf('Lodestone') }));
-      }
+      const put = ([x, y], color, title) => stones.addLayer(new host.Mark([y, x], { renderer: canvas, radius: markRadius(), color, title, group: 'places', icon: host.iconOf('Lodestone') }));
+      for (const p of lodestones.permanent) put(p, '#f2c14e', `Lodestone: ${p[2]}`);
+      for (const p of lodestones.placed) put(p, '#4fd1ff', 'Placed lodestone');
     }
 
-    function setLodestones(list) { placed = list; drawLodestones(); }
+    function setLodestones(all) { lodestones = all; drawLodestones(); }
 
     function remove(id) {
       layers.get(id)?.remove();

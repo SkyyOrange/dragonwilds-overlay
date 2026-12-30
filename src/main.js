@@ -30,7 +30,7 @@ let browserWait; // timer while a wiki page opens
 let notice = ''; // about shortcuts that had to change, shown when the overlay opens
 let pingFrom = false; // Map was pressed in the recipe window while it was open alone
 let typing = false; // in one of our own search boxes
-let stones; // lodestones placed in the player's world
+let stones; // the permanent lodestones and those placed in the player's world
 let things; // vault cores, chests and vents seen in dungeons
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or what was open alone, to go back to
@@ -60,7 +60,7 @@ function start() {
   askDungeons();
   dungeon.watch({ tell: (picture) => win.webContents.send('dungeon', picture), note, store: dungeonStore() });
   things = dungeon.watchThings({ tell: (list) => win.webContents.send('dungeon-things', list), file: path.join(dungeonStore(), 'things.json') });
-  stones = lodestones.watch((list) => { note(`${list.length} placed lodestones`); win.webContents.send('lodestones', list); });
+  stones = lodestones.watch((all) => { note(`${all.placed.length} placed lodestones`); win.webContents.send('lodestones', all); });
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
@@ -631,7 +631,7 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 });
 ipcMain.handle('dungeon:list', () => dungeon.list(dungeonStore()));
 ipcMain.handle('dungeon:things', () => things?.get() ?? []);
-ipcMain.handle('lodestones', () => stones?.get() ?? []);
+ipcMain.handle('lodestones', () => stones?.get() ?? { placed: [], permanent: [] });
 ipcMain.handle('dungeon:load', (_e, name) => dungeon.load(dungeonStore(), name));
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.

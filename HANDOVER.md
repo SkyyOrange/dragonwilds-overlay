@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.20.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.20.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -18,7 +18,7 @@ Version 0.20.0 is a working Electron app for Windows. It is a transparent, alway
 - **Starts minimized** with the app and with each start of the game (`running` in `src/presence.js`, used in `watchGame`).
 - **Minimap**: movable, resizable, zoomable, with the same markers. It hides while the game's map is recognised. With the panel expanded it shows only while Settings is open, to be arranged (`openSettings` in `renderer/app.js`).
 - **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 10 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. Vault cores, chests, anima vents (0.19.2) and ore nodes (0.19.4) show as icons there, with one switch for all. Since 0.19.3 other levels look different from the player's. See "How dungeon maps work". The owner confirmed the pictures in a real vault.
-- **Placed lodestones on the minimap** (0.20.0, asked 2026-12-29, needs version 11 of the mod). They have a blue ring and the name "Placed lodestone", and a switch in Settings (`mini.lodestones`). The owner confirmed it in the real game. See "How lodestones work".
+- **Lodestones on the minimap** (0.20.0, asked 2026-12-29). Placed ones have a blue ring and the name "Placed lodestone", and need version 11 of the mod. Since 0.20.1 the six permanent ones show too, with a gold ring and their place's name, also without the mod. Both have a switch in Settings (`mini.lodestones`). The owner confirmed the placed ones in the real game. See "How lodestones work".
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
@@ -51,7 +51,7 @@ README.md covers how to run, test and build it.
 | `src/update.js`, `build/installer.nsh` | Finds and downloads a newer version and starts its installer, which replaces the installed one and opens it. The download must match the SHA-256 that GitHub gives for it. A 0.14.x single .exe starts the installer with `--replaces=<itself>`. The installer writes that down in `started-as.txt` and the new app deletes the old .exe and the download |
 | `test/install.ps1` | On GitHub's Windows computers only: installs over a running 0.14.1, updates, checks the clean-up and shortcuts, and uninstalls |
 | `src/dungeon.js`, `renderer/dungeon.js` | Ask the mod for dungeon pictures, tidy and keep them (`dungeons` folder next to `settings.json`), and show them on the minimap |
-| `src/lodestones.js` | Reads the mod's `lodestones.txt` and leaves out the permanent lodestones |
+| `src/lodestones.js` | Reads the mod's `lodestones.txt` and tells permanent lodestones from placed ones |
 | `src/gamemap.js` | Writes the chosen markers for the mod (`icons.txt`, `icons\*.png`) and reads its answer (`icons-shown.txt`). The overlay hides its own markers only after an `ok` for the current list while the mod is running |
 | `renderer/recipes.js` | The recipe window |
 | `data/recipes.json`, `data/items.png` | Recipes and item pictures. Generated by `scripts/update-recipes.mjs` with `scripts/recipe-parse.mjs` |
@@ -84,7 +84,7 @@ README.md covers how to run, test and build it.
 1. Every 5 seconds `updateStones` in `main.lua` reads the game's own list: whatever setting of `GameplayObjectRegistry` has "lodestone" in its name. It should hold every lodestone in the world, also far away ones that aren't loaded.
 2. In the real game the list is called `Lodestones` and each entry has `Location`, `RespawnLocation` and `Identifier`. That wasn't known when this was written, so `findPlace` searches it for a place: first through the struct's own field names, then through the names in `GUESSES`. If the list gives nothing, it uses the loaded `BP_BaseBuilding_Lodestone_C` actors and remembers them until the world changes. In that case far away ones only appear after the player has been near them since starting the game.
 3. The result is `lodestones.txt`: `x y z` lines, then `end`. It's emptied when the mod starts, so that another world's lodestones don't show.
-4. `src/lodestones.js` drops those within 2,000 units of a permanent one on the wiki (`Lodestone` in `data/markers.json`), and `renderer/minimap.js` draws the rest.
+4. For each permanent one on the wiki (`Lodestone` in `data/markers.json`), `src/lodestones.js` takes the closest in the list within 2,000 units to be it, and uses the game's place for it. If there's none, it uses the wiki's. The rest are placed ones. `renderer/minimap.js` draws both.
 5. `mod-log.txt` gets lines starting with "Lodestones:", with the names of the list and of the fields in an entry, and how many had no place. **Start there if none show.**
 
 The square's size is in three files (`main.lua`, `src/dungeon.js`, `renderer/dungeon.js`). A unit test checks that they agree.
@@ -157,6 +157,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 ## Owner's decisions
 
 - "can you have my minimap show my lodestones I have places on the world?" (asked 2026-12-29). Built in 0.20.0, on by default. Only the minimap shows them, because only that was asked for. The blue ring is our choice.
+- "Also lodestones that arent built by the player dont show up on the minimap" (2026-12-29, on 0.20.0, which left them out on purpose). Built in 0.20.1. Showing all six, also ones that may not be activated yet, and the gold ring are our choice.
 
 - "Also if you hover over a node icon on the map, tell what it is ... it does for some but not all" (asked 2026-12-28). 0.19.5 fixed part of it. "When I hover over icons still not showing their names" (on 0.19.5, the same day) is what 0.19.6 is for. See "Hovering".
 - "before I test this have ore nodes show up in dungeons too" (asked 2026-12-28). Built in 0.19.4. Leaving out plain stone and rune essence is our choice.
@@ -235,7 +236,7 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.20.0's lodestones:** the owner tried them on 2026-12-29 and wrote "works, merge". Two things to know if one is missing or wrong. In their list, one lodestone near the Temple of Saradomin is 1,981 units from the wiki's permanent one, just inside the 2,000 in `src/lodestones.js`. It's taken to be the permanent one, which wasn't checked. And in a shared world other players' lodestones show too. The fallback without the game's list has only been tried against a stand-in for UE4SS.
+- **0.20.0's lodestones:** the owner tried them on 2026-12-29 and wrote "works, merge". Two things to know if one is missing or wrong. In their list, one lodestone near the Temple of Saradomin is 1,981 units from the wiki's permanent one, just inside the 2,000 in `src/lodestones.js`. It's taken to be the permanent one, which wasn't checked. Two permanent ones, Umbral Sands and Dowdun Reach Entrance, weren't in their list, perhaps because they aren't activated. And in a shared world other players' lodestones show too. The fallback without the game's list has only been tried against a stand-in for UE4SS.
 
 - On 2026-12-28 the "blinks" check in "markers follow the game map" failed once in a full run on a busy Linux machine and passed when run again. It depends on timing, and the code it tests hadn't changed.
 - **0.19.7 is released.** After getting the test build, and asked to say so if smoothness and names were both good, the owner wrote "merge" (2026-12-28). They didn't describe what they saw, and nobody has reported from a slower PC. **About the lighter dungeon pictures:** On 0.19.5 the owner's log said 40 ms for the slowest picture, all of it in saving, which waited for the drawing to finish. The owner then asked: "Cut it down a little more due to other pcs not being as powerful" (2026-12-28). Since 0.19.7 a picture is saved half a second after it's drawn, uses simpler shapes (`LODDistanceFactor` 2), and pauses grow with the time saving takes, to stay under about a twentieth of the game's time (`rest` in `main.lua`). `mod-log.txt` says "Saving a dungeon picture took X ms" each time one is slower than all before. If it still stutters, lower `PIXELS`, or switch off light and shadows in the camera's show flags (not tried, a mistake there could crash the game).

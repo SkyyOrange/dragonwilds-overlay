@@ -373,17 +373,21 @@ test('after a teleport the minimap fetches pictures again that failed, and says 
   await page.waitForTimeout(3300);
 });
 
-test('lodestones placed in the world show on the minimap, with a name, and can be switched off', async () => {
+test('permanent and placed lodestones show on the minimap, with a name, and can be switched off', async () => {
   const folder = path.join(profile, 'DragonwildsOverlay');
   let n = 3000;
   const stay = async (ms) => {
     for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
   };
-  const shown = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.icon === icons.where.Lodestone && l.options.color === '#4fd1ff') all.push([l.getLatLng().lng, l.getLatLng().lat]); }); return all; });
+  const shown = (color = '#4fd1ff') => page.evaluate((c) => { const all = []; mini.map.eachLayer((l) => { if (l.options.icon === icons.where.Lodestone && l.options.color === c) all.push([l.getLatLng().lng, l.getLatLng().lat]); }); return all; }, color);
   await page.click('#open-settings');
-  fs.writeFileSync(path.join(folder, 'lodestones.txt'), '61500 91000 5\n6133 187357 0\nend\n');
+  assert.strictEqual((await shown('#f2c14e')).length, 6);
+  fs.writeFileSync(path.join(folder, 'lodestones.txt'), '61500 91000 5\n6200 187300 0\nend\n');
   await stay(1500);
   assert.deepStrictEqual(await shown(), [[61500, 91000]]);
+  const permanent = await shown('#f2c14e');
+  assert.strictEqual(permanent.length, 6);
+  assert.ok(permanent.some(([x, y]) => x === 6200 && y === 187300));
   const spot = await page.evaluate(() => {
     const box = document.getElementById('mini-map').getBoundingClientRect();
     const at = mini.map.latLngToContainerPoint([91000, 61500]);
@@ -393,8 +397,16 @@ test('lodestones placed in the world show on the minimap, with a name, and can b
   await page.mouse.move(...spot, { steps: 3 });
   await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Placed lodestone")', { timeout: 2000 });
   await shot('lodestones');
+  await page.evaluate(() => mini.setFollow(false));
+  await page.evaluate(() => mini.map.setView([187300, 6200], mini.map.getZoom(), { animate: false }));
+  const middle = await page.locator('#mini-map').boundingBox();
+  await page.mouse.move(middle.x + middle.width / 2 - 30, middle.y + middle.height / 2);
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2, { steps: 3 });
+  await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Lodestone: Temple of Saradomin")', { timeout: 2000 });
+  await shot('lodestone-permanent');
+  await page.evaluate(() => mini.setFollow(true));
   await page.uncheck('#mini-lodestones');
-  assert.deepStrictEqual(await shown(), []);
+  assert.deepStrictEqual([...await shown(), ...await shown('#f2c14e')], []);
   await page.check('#mini-lodestones');
   assert.strictEqual((await shown()).length, 1);
   // Removed in the game, or another world was loaded.
