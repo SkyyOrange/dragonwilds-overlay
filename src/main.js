@@ -6,6 +6,7 @@ const position = require('./position');
 const gamemap = require('./gamemap');
 const dungeon = require('./dungeon');
 const lodestones = require('./lodestones');
+const enemies = require('./enemies');
 const presence = require('./presence');
 const modinstall = require('./modinstall');
 const update = require('./update');
@@ -58,9 +59,11 @@ function start() {
   mod = position.watch((where) => win.webContents.send('position', where));
   gamemap.watch((shown) => win.webContents.send('game-icons', shown));
   askDungeons();
+  askEnemies();
   dungeon.watch({ tell: (picture) => win.webContents.send('dungeon', picture), note, store: dungeonStore() });
   things = dungeon.watchThings({ tell: (list) => win.webContents.send('dungeon-things', list), file: path.join(dungeonStore(), 'things.json') });
   stones = lodestones.watch((all) => { note(`${all.placed.length} placed lodestones`); win.webContents.send('lodestones', all); });
+  enemies.watch((list) => win.webContents.send('enemies', list));
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
@@ -71,6 +74,10 @@ function start() {
 const dungeonStore = () => path.join(app.getPath('userData'), 'dungeons');
 function askDungeons(on = settings.mini.on && settings.mini.dungeons) {
   try { dungeon.ask(on); if (on) dungeon.tellKept(dungeonStore()); } catch (e) { note(`couldn't ask for dungeon pictures: ${e.message}`); }
+}
+
+function askEnemies(on = settings.mini.on && settings.mini.enemies) {
+  try { enemies.ask(on); } catch (e) { note(`couldn't ask for enemies: ${e.message}`); }
 }
 
 function createWindow() {
@@ -602,7 +609,7 @@ ipcMain.handle('settings:set', (_e, change) => {
   const keys = Object.fromEntries(settingsFile.KEYS.map((k) => [k, settings[k]]));
   settings = settingsFile.clean({ ...settings, ...change, ...keys });
   settingsFile.save(settingsPath, settings);
-  if (change.mini) askDungeons();
+  if (change.mini) { askDungeons(); askEnemies(); }
   // Don't vanish while the setting itself is being changed.
   if (change.onlyInGame) forced = win.isVisible();
 });
@@ -689,7 +696,7 @@ ipcMain.handle('wiki:open', (_e, page) => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
-  if (settings) askDungeons(false);
+  if (settings) { askDungeons(false); askEnemies(false); }
   // Take our markers off the game's map too.
   if (win) try { gamemap.send({ size: 1, pictures: [], points: [] }); } catch { /* nothing more to do */ }
 });

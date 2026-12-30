@@ -1097,6 +1097,7 @@ async function init() {
   overlay.lodestones().then(mini.setLodestones);
   overlay.onLodestones(mini.setLodestones);
   overlay.onDungeonThings((list) => mini.dungeon.setThings(list));
+  overlay.onEnemies(mini.setEnemies);
   overlay.onPosition(showPlayer);
   hasMod = data.hasMod;
   showPlayer(null);
@@ -1202,6 +1203,8 @@ async function init() {
   $('mini-menus').addEventListener('change', (e) => { settings.mini.hideInMenus = e.target.checked; showInMenu(); });
   $('mini-lodestones').checked = settings.mini.lodestones;
   $('mini-lodestones').addEventListener('change', (e) => { settings.mini.lodestones = e.target.checked; mini.drawLodestones(); });
+  $('mini-enemies').checked = settings.mini.enemies;
+  $('mini-enemies').addEventListener('change', (e) => { settings.mini.enemies = e.target.checked; mini.drawEnemies(); });
   $('mini-dungeons').checked = settings.mini.dungeons;
   $('mini-dungeons').addEventListener('change', (e) => { settings.mini.dungeons = e.target.checked; mini.dungeon.refresh(); });
   $('mini-things').checked = settings.mini.things;
@@ -1213,7 +1216,7 @@ async function init() {
   };
   $('mini-opacity').addEventListener('input', styleMini);
   $('mini-round').addEventListener('change', styleMini);
-  for (const id of ['mini-opacity', 'mini-round', 'mini-menus', 'mini-lodestones', 'mini-dungeons', 'mini-things']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
+  for (const id of ['mini-opacity', 'mini-round', 'mini-menus', 'mini-lodestones', 'mini-enemies', 'mini-dungeons', 'mini-things']) $(id).addEventListener('change', () => overlay.setSettings({ mini: settings.mini }));
   $('only-in-game').checked = settings.onlyInGame;
   $('only-in-game').addEventListener('change', (e) => overlay.setSettings({ onlyInGame: e.target.checked }));
   $('native').checked = settings.native;

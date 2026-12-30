@@ -3,9 +3,10 @@
 (function () {
   const SMALLEST = 180;
   const LARGEST = 900;
+  const LEVEL = 250; // game units, as in dungeon.js. An enemy this much higher or lower than the player in a dungeon is on another level.
 
   // host: { crs, tiles, world, Mark, badgeRadius, refit, dungeonList, dungeonLoad, dungeonThings, iconOf, save } from app.js.
-  // place: { x, y, w, h, zoom, lat, lng, on, follow, lodestones, dungeons, things, dungeonZoom }.
+  // place: { x, y, w, h, zoom, lat, lng, on, follow, lodestones, enemies, dungeons, things, dungeonZoom }.
   function create(host, place) {
     const box = document.getElementById('mini');
     let player = null;
@@ -30,8 +31,13 @@
     const layers = new Map(); // entry id -> layer
     let radius = 0;
     let lodestones = { placed: [], permanent: [] }; // lists of [x, y, name]
-    const stones = L.featureGroup().bindTooltip((mark) => mark.options.title, { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
+    const stones = L.featureGroup().bindTooltip((mark) => mark.options.stone, { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
 
+    let near = []; // [id, x, y, z, name] of the enemies near the player
+    const dots = new Map(); // id -> circle
+    const foes = L.featureGroup().bindTooltip((dot) => dot.name, { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
+
+    const dotRadius = () => Math.max(3.5, markRadius() * 0.4);
     const markRadius = () => Math.round(host.badgeRadius(map.getZoom()) * 0.85);
 
     function layout() {
@@ -112,6 +118,7 @@
       radius = r;
       for (const layer of layers.values()) layer.eachLayer((m) => m.setRadius(r));
       stones.eachLayer((m) => m.setRadius(r));
+      foes.eachLayer((m) => m.setRadius(dotRadius()));
       dungeon.resize(r);
     }
 
@@ -124,16 +131,38 @@
       layer.bindTooltip((mark) => tip(mark.point), { sticky: true, direction: 'top', offset: [0, -8] });
       layers.set(entry.id, layer.addTo(map));
       stones.bringToFront();
+      foes.bringToFront();
     }
 
     // The game's own have a gold ring, and those that players placed a blue one, on top. They don't depend on what is ticked in the list.
     function drawLodestones() {
       stones.clearLayers();
       if (!place.lodestones) return;
-      const put = ([x, y], color, title) => stones.addLayer(new host.Mark([y, x], { renderer: canvas, radius: markRadius(), color, title, group: 'places', icon: host.iconOf('Lodestone') }));
+      const put = ([x, y], color, title) => stones.addLayer(new host.Mark([y, x], { renderer: canvas, radius: markRadius(), color, group: 'places', icon: host.iconOf('Lodestone'), stone: title }));
       for (const p of lodestones.permanent) put(p, '#f2c14e', `Lodestone: ${p[2]}`);
       for (const p of lodestones.placed) put(p, '#4fd1ff', 'Placed lodestone');
+      foes.bringToFront();
     }
+
+    // Each enemy keeps its own dot, which moves.
+    function drawEnemies() {
+      const now = new Set();
+      for (const [id, x, y, z, name] of place.enemies ? near : []) {
+        now.add(id);
+        let dot = dots.get(id);
+        if (!dot) {
+          dot = L.circleMarker([y, x], { renderer: canvas, radius: dotRadius(), color: '#0c100d', weight: 1.5, fillColor: '#ff3b30', enemy: true });
+          dots.set(id, dot);
+          foes.addLayer(dot);
+        } else if (dot.getLatLng().lat !== y || dot.getLatLng().lng !== x) dot.setLatLng([y, x]);
+        dot.name = name;
+        const strength = inside && player && Math.abs(z - player.z) > LEVEL ? 0.35 : 1;
+        if (dot.options.fillOpacity !== strength) dot.setStyle({ fillOpacity: strength, opacity: strength });
+      }
+      for (const [id, dot] of dots) if (!now.has(id)) { foes.removeLayer(dot); dots.delete(id); }
+    }
+
+    function setEnemies(list) { near = list; drawEnemies(); }
 
     function setLodestones(all) { lodestones = all; drawLodestones(); }
 
@@ -179,7 +208,7 @@
     // It may have been hidden while it was laid out, and then could only be measured now.
     new ResizeObserver(() => host.refit(map)).observe(map.getContainer());
     addEventListener('resize', () => { if (!box.hidden) layout(); });
-    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, setLodestones, drawLodestones, place, dungeon };
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, setLodestones, drawLodestones, setEnemies, drawEnemies, place, dungeon };
   }
 
   window.Minimap = { create };

@@ -16,7 +16,7 @@ const DEFAULTS = {
   opacity: 0.9,
   markerSize: 1,
   // The small map. x and y are filled in the first time it opens.
-  mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true, dungeons: true, things: true, lodestones: true, dungeonZoom: 6 },
+  mini: { on: true, x: null, y: null, w: 340, h: 280, lat: 90000, lng: 70000, zoom: 3, follow: true, opacity: 1, round: false, hideInMenus: true, dungeons: true, things: true, lodestones: true, enemies: true, dungeonZoom: 6 },
   // Recipes kept on screen. x and y are filled in the first time there is one.
   pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
   panel: { x: null, y: null }, // empty until it's moved
@@ -68,7 +68,7 @@ const within = (v, min, max, fallback) => (Number.isFinite(v) ? Math.min(max, Ma
 
 function cleanMini(m) {
   const d = DEFAULTS.mini;
-  const out = { on: m?.on !== false, follow: m?.follow !== false, round: m?.round === true, hideInMenus: m?.hideInMenus !== false, dungeons: m?.dungeons !== false, things: m?.things !== false, lodestones: m?.lodestones !== false, opacity: within(m?.opacity, 0.2, 1, d.opacity) };
+  const out = { on: m?.on !== false, follow: m?.follow !== false, round: m?.round === true, hideInMenus: m?.hideInMenus !== false, dungeons: m?.dungeons !== false, things: m?.things !== false, lodestones: m?.lodestones !== false, enemies: m?.enemies !== false, opacity: within(m?.opacity, 0.2, 1, d.opacity) };
   for (const k of ['x', 'y', 'w', 'h', 'lat', 'lng', 'zoom', 'dungeonZoom']) out[k] = Number.isFinite(m?.[k]) ? m[k] : d[k];
   return out;
 }

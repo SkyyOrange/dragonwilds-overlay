@@ -417,6 +417,54 @@ test('permanent and placed lodestones show on the minimap, with a name, and can 
   await page.waitForTimeout(3300);
 });
 
+test('enemies near the player are red dots that move, with a name, and can be switched off', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  const wanted = () => fs.readFileSync(path.join(folder, 'enemies-wanted.txt'), 'utf8');
+  assert.strictEqual(wanted(), 'on end\n');
+  let n = 4000;
+  const stay = async (ms, rows) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} play end\n`);
+      if (rows) fs.writeFileSync(path.join(folder, 'enemies.txt'), `${n}\n${rows}end\n`);
+      await page.waitForTimeout(100);
+    }
+  };
+  const shown = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.enemy) all.push([l._leaflet_id, l.getLatLng().lng, l.getLatLng().lat]); }); return all; });
+  await page.click('#open-settings');
+  await stay(600, '1 61500 91000 5 Goblin Warrior\n2 58000 88000 5 Wolf\n');
+  const before = await shown();
+  assert.deepStrictEqual(before.map((e) => e.slice(1)), [[61500, 91000], [58000, 88000]]);
+  await stay(600, '1 61900 91200 5 Goblin Warrior\n');
+  // The same dot moved, and the one that died is gone.
+  assert.deepStrictEqual(await shown(), [[before[0][0], 61900, 91200]]);
+  const look = () => page.evaluate(() => {
+    const at = mini.map.latLngToContainerPoint([91200, 61900]);
+    const box = document.getElementById('mini-map').getBoundingClientRect();
+    const canvas = mini.map.getPanes().overlayPane.querySelector('canvas');
+    const c = canvas.getBoundingClientRect();
+    const k = canvas.width / c.width;
+    return { spot: [box.x + at.x, box.y + at.y], pixel: [...canvas.getContext('2d').getImageData((box.x + at.x - c.x) * k, (box.y + at.y - c.y) * k, 1, 1).data] };
+  });
+  const { spot, pixel } = await look();
+  assert.ok(pixel[0] > 200 && pixel[1] < 90 && pixel[3] > 200, `not red: ${pixel}`);
+  await page.mouse.move(spot[0] - 30, spot[1]);
+  await page.mouse.move(...spot, { steps: 3 });
+  await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Goblin Warrior")', { timeout: 2000 });
+  await shot('enemies');
+  await page.uncheck('#mini-enemies');
+  assert.deepStrictEqual(await shown(), []);
+  await page.waitForTimeout(300);
+  assert.strictEqual(wanted(), 'off end\n');
+  await page.check('#mini-enemies');
+  await stay(600, '1 61900 91200 5 Goblin Warrior\n');
+  assert.strictEqual((await shown()).length, 1);
+  // The game closed, or is loading.
+  await stay(3600);
+  assert.deepStrictEqual(await shown(), []);
+  await page.click('#settings form button');
+  await page.waitForTimeout(3300);
+});
+
 test('in a dungeon the minimap shows the pictures from the mod and where the player walked, and forgets neither', async () => {
   const folder = path.join(profile, 'DragonwildsOverlay');
   let n = 5000;

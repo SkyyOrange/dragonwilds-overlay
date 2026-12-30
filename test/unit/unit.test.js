@@ -472,3 +472,28 @@ test('the player counts as in the game only in a world, with the game in front',
   assert.ok(!isPresent(seen('game'), mod(false, false), true, 0));
   assert.ok(isPresent(seen('game'), mod(false, false), true, presence.QUIET + 1));
 });
+
+test('enemies are read when whole, asked for, and dropped when the game stops telling', async () => {
+  const enemies = require('../../src/enemies');
+  assert.deepStrictEqual(enemies.parse('7\r\n3 -100 200 -5 Goblin Warrior\r\nend\r\n'), { count: 7, list: [[3, -100, 200, -5, 'Goblin Warrior']] });
+  assert.deepStrictEqual(enemies.parse('7\nend\n'), { count: 7, list: [] });
+  assert.strictEqual(enemies.parse('7\n3 -100 200 -5 Goblin Warrior\n'), null);
+  assert.strictEqual(enemies.parse(''), null);
+  assert.strictEqual(enemies.parse('end\n'), null);
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  enemies.ask(true, folder);
+  assert.strictEqual(fs.readFileSync(path.join(folder, 'enemies-wanted.txt'), 'utf8'), 'on end\n');
+  const file = path.join(folder, 'enemies.txt');
+  // Left from the last time the game ran.
+  fs.writeFileSync(file, '90\n1 5 5 5 Wolf\nend\n');
+  const told = [];
+  const watcher = enemies.watch((list) => told.push(list), folder);
+  await new Promise((done) => { setTimeout(done, 300); });
+  assert.deepStrictEqual(told, []);
+  fs.writeFileSync(file, '1\n1 5 5 5 Wolf\nend\n');
+  await new Promise((done) => { setTimeout(done, 300); });
+  assert.deepStrictEqual(told, [[[1, 5, 5, 5, 'Wolf']]]);
+  await new Promise((done) => { setTimeout(done, 3300); });
+  watcher.stop();
+  assert.deepStrictEqual(told.at(-1), []);
+});
