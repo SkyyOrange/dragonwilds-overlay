@@ -1,8 +1,8 @@
--- Version 10
+-- Version 11
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
--- it takes pictures from above for the overlay's minimap.
+-- it takes pictures from above for the overlay's minimap. It also says where the lodestones in your world are.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.
 local UEHelpers = require("UEHelpers")
 
@@ -628,6 +628,158 @@ local function updateDungeon(pawn)
   end
 end
 
+-- ---- Lodestones ------------------------------------------------------------------
+-- Writes lodestones.txt: "x y z" for each lodestone in the world, then "end". The overlay leaves out the ones that belong to the game.
+-- The game keeps a list of them in its GameplayObjectRegistry, also of those too far away to be loaded. What an entry of that list
+-- looks like wasn't known when this was written, so its place is searched for, and mod-log.txt says what was there.
+-- If that finds nothing, the lodestones that are loaded are used, and remembered until the world changes.
+local EVERY = 50           -- turns between two looks, so 5 seconds
+local IN_SIGHT = 2500      -- game units. One this close to the player that isn't found any more was removed.
+local GUESSES = { "Transform", "Location", "WorldTransform", "WorldLocation", "LodestoneTransform", "LodestoneLocation", "Position",
+  "Translation", "Lodestone", "LodestoneActor", "LodestoneComponent", "Actor", "Component", "Items", "Entries" }
+
+local registry = nil
+local shownStones = nil    -- what lodestones.txt says
+local seenStones = {}      -- "x y z" -> { X, Y, Z }, those found without the list
+local stonesWorld = nil    -- the world those are in
+
+local function writeStones(rows)
+  local text = table.concat(rows, "\n") .. (#rows > 0 and "\n" or "") .. "end\n"
+  if text == shownStones then return end
+  local file = io.open(folder .. "lodestones.txt", "w")
+  if not file then return end
+  file:write(text)
+  file:close()
+  shownStones = text
+end
+
+-- Calls fn and gives what it returns, or nil if it fails.
+local function try(fn, ...)
+  local ok, value = pcall(fn, ...)
+  if ok then return value end
+  return nil
+end
+
+-- The numbers of a vector. A turn can have X, Y and Z too, but also has W.
+local function asVector(value)
+  local x, y, z = try(function() return value.X end), try(function() return value.Y end), try(function() return value.Z end)
+  if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil end
+  if type(try(function() return value.W end)) == "number" then return nil end
+  if x == 0 and y == 0 then return nil end -- not filled in
+  return { X = x, Y = y, Z = z }
+end
+
+-- Where a thing in the world, or the thing that a component belongs to, is.
+local function placeOf(object)
+  return try(function() return valid(object) and asVector(object:K2_GetActorLocation()) or nil end)
+    or try(function()
+      local owner = valid(object) and object:GetOwner()
+      return valid(owner) and asVector(owner:K2_GetActorLocation()) or nil
+    end)
+end
+
+-- The settings of a kind of struct: { { name, kind of struct if it is one } }, those that sound like a place first.
+local function fieldsOf(struct)
+  local fields = {}
+  try(function()
+    struct:ForEachProperty(function(property)
+      local inner = try(function() return property:IsA(PropertyTypes.StructProperty) and property:GetStruct() or nil end)
+      fields[#fields + 1] = { property:GetFName():ToString(), inner }
+    end)
+  end)
+  local function rank(name)
+    name = name:lower()
+    return (name:find("location") or name:find("position") or name:find("transform") or name:find("translation")) and 0 or 1
+  end
+  table.sort(fields, function(a, b)
+    if rank(a[1]) ~= rank(b[1]) then return rank(a[1]) < rank(b[1]) end
+    return a[1] < b[1]
+  end)
+  return fields
+end
+
+-- Looks for a place in a value from the list, and in what that value holds.
+local function findPlace(value, struct, depth)
+  if type(value) ~= "userdata" then return nil end
+  local place = asVector(value) or placeOf(value)
+  if place or depth == 0 then return place end
+  local fields = struct and fieldsOf(struct) or {}
+  if #fields == 0 then
+    for _, name in ipairs(GUESSES) do fields[#fields + 1] = { name } end
+  end
+  for _, field in ipairs(fields) do
+    place = findPlace(try(function() return value[field[1]] end), field[2], depth - 1)
+    if place then return place end
+  end
+  return nil
+end
+
+local function describeFields(struct)
+  local names = {}
+  for _, field in ipairs(struct and fieldsOf(struct) or {}) do names[#names + 1] = field[1] end
+  return #names > 0 and table.concat(names, " ") or "unknown"
+end
+
+-- The places in the game's own list. Nil if it can't be read.
+local function listedStones()
+  if not valid(registry) then registry = FindFirstOf("GameplayObjectRegistry") end
+  if not valid(registry) then log("Lodestones: the game's list wasn't found."); return nil end
+  local lists = {}
+  eachProperty(registry, function(property)
+    local name = property:GetFName():ToString()
+    if name:lower():find("lodestone") then lists[#lists + 1] = { name, property } end
+  end)
+  if #lists == 0 then log("Lodestones: the game's list has another name."); return nil end
+  local places, count, unread = {}, 0, 0
+  for _, entry in ipairs(lists) do
+    local name, property = entry[1], entry[2]
+    local struct = try(function() return property:GetInner():GetStruct() end) or try(function() return property:GetStruct() end)
+    local array = registry[name]
+    local read = pcall(function()
+      array:ForEach(function(_, element)
+        count = count + 1
+        local place = findPlace(element:get(), struct, 3)
+        if place then places[#places + 1] = place else unread = unread + 1 end
+      end)
+    end)
+    log("Lodestones: " .. name .. (read and "" or " can't be gone through") .. ", each has: " .. describeFields(struct))
+  end
+  log("Lodestones: " .. count .. " in the game's list, " .. unread .. " without a place.")
+  if count > 0 and #places == 0 then return nil end
+  return places
+end
+
+-- The ones that are loaded, and those seen before in this world.
+local function nearbyStones(pawn, at)
+  local world = tostring(try(function() return pawn:GetWorld():GetAddress() end))
+  if world ~= stonesWorld then stonesWorld = world; seenStones = {} end
+  for key, place in pairs(seenStones) do
+    if math.abs(place.X - at.X) < IN_SIGHT and math.abs(place.Y - at.Y) < IN_SIGHT then seenStones[key] = nil end
+  end
+  local places = {}
+  for _, object in ipairs(FindAllOf("BP_BaseBuilding_Lodestone_C") or {}) do
+    local place = placeOf(object)
+    if place then seenStones[string.format("%.0f %.0f %.0f", place.X, place.Y, place.Z)] = place end
+  end
+  for _, place in pairs(seenStones) do places[#places + 1] = place end
+  if #places > 0 then log("Lodestones: found one that is loaded.") end
+  return places
+end
+
+local function updateStones(pawn)
+  local listed = try(listedStones)
+  if not listed or #listed == 0 then listed = nearbyStones(pawn, pawn:K2_GetActorLocation()) end
+  local rows, written = {}, {}
+  for _, place in ipairs(listed) do
+    local row = string.format("%.0f %.0f %.0f", place.X, place.Y, place.Z)
+    if not written[row] then written[row] = true; rows[#rows + 1] = row end
+  end
+  table.sort(rows)
+  writeStones(rows)
+end
+
+writeStones({}) -- those from last time may be of another world
+
 -- ---- Loop ----------------------------------------------------------------------
 local turn = 0
 
@@ -647,6 +799,9 @@ local function step()
   elseif turn % 10 == 6 then
     ok, problem = pcall(lookForThings, pawn)
     if not ok then log("Dungeon failed: " .. tostring(problem)) end
+  elseif turn % EVERY == 24 then
+    ok, problem = pcall(updateStones, pawn)
+    if not ok then log("Lodestones failed: " .. tostring(problem)) end
   end
 end
 

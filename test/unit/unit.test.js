@@ -365,6 +365,15 @@ test('things in dungeons are read when whole, and kept until they should be in s
   assert.deepStrictEqual(later.map((t) => t[0]), ['core', 'chest']);
 });
 
+test('placed lodestones are read when whole, without the permanent ones', () => {
+  const { parse } = require('../../src/lodestones');
+  assert.deepStrictEqual(parse('end\n'), []);
+  assert.strictEqual(parse(''), null);
+  assert.strictEqual(parse('60000 90000 5\n'), null);
+  // The second is the one at the Temple of Saradomin, as the game might place it.
+  assert.deepStrictEqual(parse('60000 90000 5\r\n6200 187300 -40\n-3000 -17000 -70\nend\n'), [[60000, 90000, 5], [-3000, -17000, -70]]);
+});
+
 test('recipes are read from wiki pages, including untidy ones', async () => {
   const { categorise, parseItem, parseRecipes, xpTemplates } = await import('../../scripts/recipe-parse.mjs');
   const text = `{{Infobox Item\n|name = Pie\n|image = Pie.png\n|item_type = [[Food]]\n|description = A '''pie'''.\n}}

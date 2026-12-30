@@ -373,6 +373,38 @@ test('after a teleport the minimap fetches pictures again that failed, and says 
   await page.waitForTimeout(3300);
 });
 
+test('lodestones placed in the world show on the minimap, with a name, and can be switched off', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  let n = 3000;
+  const stay = async (ms) => {
+    for (const end = Date.now() + ms; Date.now() < end;) { fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} play end\n`); await page.waitForTimeout(100); }
+  };
+  const shown = () => page.evaluate(() => { const all = []; mini.map.eachLayer((l) => { if (l.options.icon === icons.where.Lodestone && l.options.color === '#4fd1ff') all.push([l.getLatLng().lng, l.getLatLng().lat]); }); return all; });
+  await page.click('#open-settings');
+  fs.writeFileSync(path.join(folder, 'lodestones.txt'), '61500 91000 5\n6133 187357 0\nend\n');
+  await stay(1500);
+  assert.deepStrictEqual(await shown(), [[61500, 91000]]);
+  const spot = await page.evaluate(() => {
+    const box = document.getElementById('mini-map').getBoundingClientRect();
+    const at = mini.map.latLngToContainerPoint([91000, 61500]);
+    return [box.x + at.x, box.y + at.y];
+  });
+  await page.mouse.move(spot[0] - 30, spot[1]);
+  await page.mouse.move(...spot, { steps: 3 });
+  await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Placed lodestone")', { timeout: 2000 });
+  await shot('lodestones');
+  await page.uncheck('#mini-lodestones');
+  assert.deepStrictEqual(await shown(), []);
+  await page.check('#mini-lodestones');
+  assert.strictEqual((await shown()).length, 1);
+  // Removed in the game, or another world was loaded.
+  fs.writeFileSync(path.join(folder, 'lodestones.txt'), 'end\n');
+  await stay(1500);
+  assert.deepStrictEqual(await shown(), []);
+  await page.click('#settings form button');
+  await page.waitForTimeout(3300);
+});
+
 test('in a dungeon the minimap shows the pictures from the mod and where the player walked, and forgets neither', async () => {
   const folder = path.join(profile, 'DragonwildsOverlay');
   let n = 5000;

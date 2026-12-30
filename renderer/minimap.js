@@ -5,7 +5,7 @@
   const LARGEST = 900;
 
   // host: { crs, tiles, world, Mark, badgeRadius, refit, dungeonList, dungeonLoad, dungeonThings, iconOf, save } from app.js.
-  // place: { x, y, w, h, zoom, lat, lng, on, follow, dungeons, things, dungeonZoom }.
+  // place: { x, y, w, h, zoom, lat, lng, on, follow, lodestones, dungeons, things, dungeonZoom }.
   function create(host, place) {
     const box = document.getElementById('mini');
     let player = null;
@@ -29,6 +29,8 @@
     const dungeon = Dungeon.create({ ...host, explain, canvas, markRadius: () => markRadius() }, map, place);
     const layers = new Map(); // entry id -> layer
     let radius = 0;
+    let placed = []; // [x, y, z] of the lodestones in the player's world
+    const stones = L.featureGroup().bindTooltip('Placed lodestone', { sticky: true, direction: 'top', offset: [0, -8] }).addTo(map);
 
     const markRadius = () => Math.round(host.badgeRadius(map.getZoom()) * 0.85);
 
@@ -109,6 +111,7 @@
       if (r === radius) return;
       radius = r;
       for (const layer of layers.values()) layer.eachLayer((m) => m.setRadius(r));
+      stones.eachLayer((m) => m.setRadius(r));
       dungeon.resize(r);
     }
 
@@ -120,7 +123,19 @@
       }));
       layer.bindTooltip((mark) => tip(mark.point), { sticky: true, direction: 'top', offset: [0, -8] });
       layers.set(entry.id, layer.addTo(map));
+      stones.bringToFront();
     }
+
+    // Those that players placed. They don't depend on what is ticked in the list.
+    function drawLodestones() {
+      stones.clearLayers();
+      if (!place.lodestones) return;
+      for (const [x, y] of placed) {
+        stones.addLayer(new host.Mark([y, x], { renderer: canvas, radius: markRadius(), color: '#4fd1ff', group: 'places', icon: host.iconOf('Lodestone') }));
+      }
+    }
+
+    function setLodestones(list) { placed = list; drawLodestones(); }
 
     function remove(id) {
       layers.get(id)?.remove();
@@ -164,7 +179,7 @@
     // It may have been hidden while it was laid out, and then could only be measured now.
     new ResizeObserver(() => host.refit(map)).observe(map.getContainer());
     addEventListener('resize', () => { if (!box.hidden) layout(); });
-    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, place, dungeon };
+    return { map, add, remove, layout, setFollow, resize: () => { radius = 0; resize(); }, setPlayer, setOn, preview, setLodestones, drawLodestones, place, dungeon };
   }
 
   window.Minimap = { create };

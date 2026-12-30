@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('overlay', {
   dungeonLoad: (name) => ipcRenderer.invoke('dungeon:load', name),
   dungeonThings: () => ipcRenderer.invoke('dungeon:things'),
   onDungeonThings: (fn) => ipcRenderer.on('dungeon-things', (_e, list) => fn(list)),
+  lodestones: () => ipcRenderer.invoke('lodestones'),
+  onLodestones: (fn) => ipcRenderer.on('lodestones', (_e, list) => fn(list)),
   onDungeon: (fn) => ipcRenderer.on('dungeon', (_e, picture) => fn(picture)),
   show: () => ipcRenderer.invoke('overlay:show'),
   recipesAgain: () => ipcRenderer.invoke('recipes:again'),
