@@ -1,25 +1,31 @@
-// The lodestones in the player's world, from the optional game mod.
-// lodestones.txt: "x y z" for each one, then "end". It has the permanent ones too, which the wiki maps already.
+// The lodestones for the minimap: the permanent ones, which the wiki maps, and those that players placed, from the optional game mod.
+// lodestones.txt: "x y z" for each one in the player's world, then "end". It can have the permanent ones too.
 const fs = require('node:fs');
 const path = require('node:path');
 const { FILE } = require('./position');
 const { types } = require('../data/markers.json');
 
 const PERMANENT = types.find((t) => t.name === 'Lodestone').points;
-const SAME = 2000; // game units. One this close to a permanent one is that one.
+const SAME = 2000; // game units. The wiki's places are up to this far off.
 
-// The ones that players placed, as [x, y, z]. Null while it's being written.
+// placed: [[x, y]], permanent: [[x, y, name]]. Null while it's being written.
 function parse(text) {
   const lines = text.trim().split('\n').map((l) => l.trim());
   if (lines.pop() !== 'end') return null;
-  return lines.map((l) => /^(-?\d+) (-?\d+) (-?\d+)$/.exec(l)).filter(Boolean).map((m) => m.slice(1).map(Number))
-    .filter(([x, y]) => !PERMANENT.some((p) => Math.hypot(p[0] - x, p[1] - y) < SAME));
+  const placed = lines.map((l) => /^(-?\d+) (-?\d+) (-?\d+)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), Number(m[2])]);
+  const permanent = PERMANENT.map(([x, y, name]) => {
+    const far = placed.map((p) => Math.hypot(p[0] - x, p[1] - y));
+    const nearest = far.indexOf(Math.min(...far));
+    // The game knows better where it is. Any others close by were placed.
+    return far[nearest] < SAME ? [...placed.splice(nearest, 1)[0], name] : [x, y, name];
+  });
+  return { placed, permanent };
 }
 
-// tell(list) when it changes. Returns a function that gives the list.
+// tell({ placed, permanent }) when it changes. Without the mod there are only the permanent ones.
 function watch(tell, folder = path.dirname(FILE)) {
   let last = null;
-  let known = [];
+  let known = parse('end');
   const timer = setInterval(() => {
     let text;
     try { text = fs.readFileSync(path.join(folder, 'lodestones.txt'), 'utf8'); } catch { return; }

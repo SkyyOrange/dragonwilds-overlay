@@ -51,7 +51,7 @@ The minimap shows the same markers as the big map while you play. To arrange it,
 
 With the [optional mod](mod/README.md) installed, the game itself draws the markers in **On game map**, so they can't lag behind it. The overlay keeps drawing them if there are more than 1,500 or the game can't. If no markers appear, turn off **Let the game draw the markers** under Settings. Also, an arrow shows where you are and which way you face, and the minimap follows you. Dragging the minimap's picture stops it following. **Follow me** starts it again.
 
-With the mod the minimap also shows the lodestones placed in your world, with a blue ring. In a shared world that includes other players' ones. You can switch them off under Settings.
+The minimap also shows the game's six permanent lodestones, with a gold ring, whether or not you've activated them. With the mod it shows the ones placed in your world too, with a blue ring. In a shared world that includes other players' ones. You can switch them off under Settings.
 
 With the mod, living enemies near you show on the minimap as red dots that move. Peaceful animals are left out. Settings has a switch for this. Jagex doesn't allow mods that cheat in shared worlds, so switch it off before you play with others.
 
