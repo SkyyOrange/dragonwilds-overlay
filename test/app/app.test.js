@@ -799,6 +799,38 @@ test('a new version is offered, downloaded, checked and started', async () => {
   await launch();
 });
 
+test('a version that comes out while the overlay runs is offered once, after the game is closed', async () => {
+  await app.evaluate(({ net, dialog, app: a }) => {
+    const get = (name) => process.mainModule.require(`${a.getAppPath()}/src/${name}.js`);
+    globalThis.asked = [];
+    globalThis.looks = 0;
+    dialog.showMessageBox = async (...args) => { globalThis.asked.push(args.at(-1).detail); return { response: 1 }; };
+    net.fetch = async () => {
+      globalThis.looks++;
+      return Response.json({ assets: [{ name: 'DragonwildsOverlay-99.0.0.exe', digest: `sha256:${'0'.repeat(64)}`, browser_download_url: 'https://github.com/SkyyOrange/dragonwilds-overlay/releases/download/v99.0.0/DragonwildsOverlay-99.0.0.exe' }] });
+    };
+    get('presence').look = () => ({ known: true, program: '', front: 'game', open: true, running: globalThis.playing, sameScreen: true, area: null });
+    globalThis.playing = true;
+    Object.assign(get('update'), { EVERY: 0, TICK: 200 });
+  });
+  const state = () => app.evaluate(() => ({ looks: globalThis.looks, asked: globalThis.asked.length }));
+  // Switched off, it never looks.
+  await page.waitForTimeout(5500);
+  assert.deepStrictEqual(await state(), { looks: 0, asked: 0 });
+  await page.evaluate(() => overlay.setSettings({ updates: true }));
+  await page.waitForTimeout(1500);
+  const during = await state();
+  assert.ok(during.looks > 1, 'looks while playing');
+  assert.strictEqual(during.asked, 0, 'but does not ask');
+  await app.evaluate(() => { globalThis.playing = false; });
+  await page.waitForTimeout(1500);
+  assert.strictEqual((await state()).asked, 1);
+  assert.match(await app.evaluate(() => globalThis.asked[0]), /The new one is 99\.0\.0/);
+  await page.evaluate(() => overlay.setSettings({ updates: false }));
+  await app.close();
+  await launch();
+});
+
 test('settings open by themselves from the icon near the clock', async () => {
   const fromIcon = () => app.evaluate(({ app: a }) => a.emit('second-instance', {}, ['--settings']));
   const opens = async () => {

@@ -26,7 +26,7 @@ An internet connection is needed for the map picture. The marker locations are b
 
 ### Updates
 
-When it starts, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. **Update** downloads it, checks that the download is complete, and installs it in place of the old version. Settings and shortcuts are kept. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
+When it starts, and every 4 hours while it runs, the overlay asks GitHub whether a newer version is out. If there is one, it asks whether you want to update. While it runs, that question waits until the game is closed. **Update** downloads it, checks that the download is complete, and installs it in place of the old version. Settings and shortcuts are kept. You can also look for a new version, or turn this off, under **Settings**, **Updates**.
 
 Version 0.14.1 and older were a single .exe that wasn't installed. Updating from 0.14.0 or 0.14.1 installs the new version and deletes that .exe. Delete older ones yourself.
 
