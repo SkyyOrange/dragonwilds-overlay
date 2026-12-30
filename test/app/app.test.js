@@ -35,6 +35,10 @@ async function expand(a = app, w = page) {
   await w.waitForSelector('body:not(.locked)');
 }
 const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+// Leaflet leaves out a mouse move that comes within 32 ms of another, so a quick one could be missed and never name anything.
+const hover = async (x, y) => {
+  for (const [dx, dy] of [[30, 30], [0, 0], [1, 0]]) { await page.mouse.move(x + dx, y + dy); await page.waitForTimeout(50); }
+};
 const winState = () => app.evaluate(({ BrowserWindow }) => {
   const w = BrowserWindow.getAllWindows()[0];
   return { visible: w.isVisible(), top: w.isAlwaysOnTop() };
@@ -393,15 +397,13 @@ test('permanent and placed lodestones show on the minimap, with a name, and can 
     const at = mini.map.latLngToContainerPoint([91000, 61500]);
     return [box.x + at.x, box.y + at.y];
   });
-  await page.mouse.move(spot[0] - 30, spot[1]);
-  await page.mouse.move(...spot, { steps: 3 });
+  await hover(...spot);
   await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Placed lodestone")', { timeout: 2000 });
   await shot('lodestones');
   await page.evaluate(() => mini.setFollow(false));
   await page.evaluate(() => mini.map.setView([187300, 6200], mini.map.getZoom(), { animate: false }));
   const middle = await page.locator('#mini-map').boundingBox();
-  await page.mouse.move(middle.x + middle.width / 2 - 30, middle.y + middle.height / 2);
-  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2, { steps: 3 });
+  await hover(middle.x + middle.width / 2, middle.y + middle.height / 2);
   await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Lodestone: Temple of Saradomin")', { timeout: 2000 });
   await shot('lodestone-permanent');
   await page.evaluate(() => mini.setFollow(true));
@@ -447,8 +449,7 @@ test('enemies near the player are red dots that move, with a name, and can be sw
   });
   const { spot, pixel } = await look();
   assert.ok(pixel[0] > 200 && pixel[1] < 90 && pixel[3] > 200, `not red: ${pixel}`);
-  await page.mouse.move(spot[0] - 30, spot[1]);
-  await page.mouse.move(...spot, { steps: 3 });
+  await hover(...spot);
   await page.waitForSelector('#mini-map .leaflet-tooltip:has-text("Goblin Warrior")', { timeout: 2000 });
   await shot('enemies');
   await page.uncheck('#mini-enemies');
@@ -530,11 +531,7 @@ test('in a dungeon the minimap shows the pictures from the mod and where the pla
         return found;
       }, title);
       assert.ok(spot, `${title} isn't on the minimap`);
-      await page.mouse.move(spot[0] + 30, spot[1] + 30);
-      await page.waitForTimeout(50);
-      await page.mouse.move(...spot);
-      await page.waitForTimeout(50);
-      await page.mouse.move(spot[0] + 1, spot[1]);
+      await hover(...spot);
       await page.waitForSelector('#mini-map .leaflet-tooltip', { timeout: 2000 });
       if (title) assert.strictEqual(await page.textContent('#mini-map .leaflet-tooltip'), title);
     }
