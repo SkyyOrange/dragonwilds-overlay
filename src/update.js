@@ -11,6 +11,8 @@ const REPO = 'SkyyOrange/dragonwilds-overlay';
 const PAGE = `https://github.com/${REPO}/releases/latest`;
 const NAME = /^DragonwildsOverlay-(\d+\.\d+\.\d+)\.exe$/;
 const FOLDER = 'DragonwildsOverlay-update'; // where downloads go, in the temporary folder
+const EVERY = 4 * 3600000; // ms between two looks while the overlay runs
+const TICK = 5000; // ms between two moments to see whether one is due, or whether to ask
 const HEADERS = { 'User-Agent': 'dragonwilds-map-overlay' };
 
 function isNewer(a, b) {
@@ -102,4 +104,4 @@ function cleanUp(app, downloads, version) {
   try { for (const f of fs.readdirSync(downloads)) if (NAME.test(f.replace(/\.part$/, ''))) remove(path.join(downloads, f)); } catch { /* never updated */ }
 }
 
-module.exports = { FOLDER, PAGE, cleanUp, download, isNewer, leftovers, newest, parse, start };
+module.exports = { EVERY, FOLDER, PAGE, TICK, cleanUp, download, isNewer, leftovers, newest, parse, start };

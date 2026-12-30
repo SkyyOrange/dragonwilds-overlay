@@ -25,7 +25,7 @@ const DEFAULTS = {
   // askMod: offer to install the game mod. gameFolder: only when picked by hand.
   askMod: true,
   gameFolder: '',
-  updates: true, // look for a new version at the start
+  updates: true, // look for a new version at the start and every few hours
   skipVersion: '', // the one the player doesn't want
   enabled: [],
   views: {},
