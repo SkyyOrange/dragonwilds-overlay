@@ -7,6 +7,7 @@ const gamemap = require('./gamemap');
 const dungeon = require('./dungeon');
 const lodestones = require('./lodestones');
 const enemies = require('./enemies');
+const stations = require('./stations');
 const presence = require('./presence');
 const modinstall = require('./modinstall');
 const update = require('./update');
@@ -33,6 +34,7 @@ let pingFrom = false; // Map was pressed in the recipe window while it was open 
 let typing = false; // in one of our own search boxes
 let stones; // the permanent lodestones and those placed in the player's world
 let things; // vault cores, chests and vents seen in dungeons
+let station; // the crafting station that is open in the game
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or what was open alone, to go back to
 let seen = null; // what presence.js last saw in front
@@ -64,6 +66,7 @@ function start() {
   things = dungeon.watchThings({ tell: (list) => win.webContents.send('dungeon-things', list), file: path.join(dungeonStore(), 'things.json') });
   stones = lodestones.watch((all) => { note(`${all.placed.length} placed lodestones`); win.webContents.send('lodestones', all); });
   enemies.watch((list) => win.webContents.send('enemies', list));
+  station = stations.watch((now) => { note(now ? `station ${now.name ?? 'not recognised'}` : 'station closed'); win.webContents.send('station', now); }, stations.names(readData('recipes.json').recipes));
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
@@ -660,6 +663,7 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 ipcMain.handle('dungeon:list', () => dungeon.list(dungeonStore()));
 ipcMain.handle('dungeon:things', () => things?.get() ?? []);
 ipcMain.handle('lodestones', () => stones?.get() ?? { placed: [], permanent: [] });
+ipcMain.handle('station', () => station?.get() ?? null);
 ipcMain.handle('dungeon:load', (_e, name) => dungeon.load(dungeonStore(), name));
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.

@@ -45,6 +45,10 @@ Windows leaves the overlay out of screenshots and recordings, because the overla
 
 Minimized, **Overlay map** leaves only the bar and the minimap. **On game map** leaves the markers too.
 
+### Crafting stations
+
+With the [optional mod](mod/README.md), opening a crafting station brings up a box with that station's recipes. Under **Input**, pick something you have to see what it makes there. Under **Creation**, pick something to see what it needs. Click its name to choose another station, drag its top edge to move it, and switch it off under Settings if you don't want it. It only shows information: you still put the items in yourself.
+
 ### Minimap
 
 The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L) or from the icon near the clock: the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the list expanded it only shows there. **Minimap** at the top of the panel turns it on or off for playing. It hides itself while the game's own map is found on screen.

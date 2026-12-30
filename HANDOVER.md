@@ -1,6 +1,6 @@
 # Handover notes
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Goal
 
@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.22.1 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.23.0 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -20,6 +20,7 @@ Version 0.22.1 is a working Electron app for Windows. It is a transparent, alway
 - **Dungeons on the minimap** (0.19.0, asked 2026-12-28, needs version 10 of the mod). Off the surface map, the minimap switches to its own zoom and shows pictures of the dungeon from above, taken by the mod as the player explores, with a gold line where they walked. Pictures are kept between sessions. Settings has **Draw dungeons as you explore them**. Vault cores, chests, anima vents (0.19.2) and ore nodes (0.19.4) show as icons there, with one switch for all. Since 0.19.3 other levels look different from the player's. See "How dungeon maps work". The owner confirmed the pictures in a real vault.
 - **Lodestones on the minimap** (0.20.0, asked 2026-12-29). Placed ones have a blue ring and the name "Placed lodestone", and need version 11 of the mod. Since 0.22.1 the six permanent ones show too, with a gold ring and their place's name, also without the mod. Both have a switch in Settings (`mini.lodestones`). The owner confirmed the placed ones in the real game. See "How lodestones work".
 - **Enemies on the minimap** (0.21.0, asked 2026-12-29, needs version 12 of the mod). Living enemies that the game has loaded near the player are red dots that move ten times a second, with their name on hover and a switch in Settings (`mini.enemies`). The owner confirmed it in the real game. See "How enemy dots work".
+- **Recipes at crafting stations** (0.23.0, asked 2026-12-30, needs version 13 of the mod). While a station such as the Tannery is open in the game, a movable box shows only its recipes. **Input** lists what goes in, and picking one shows what it makes there. **Creation** lists what comes out, and picking one shows every way to make it. It can be minimized and has a switch in Settings (`station.on`). **Not yet tried in the real game.** See "How crafting stations work".
 - **Optional UE4SS mod** (`mod/`): shares the player's position, so an arrow shows on both maps and the minimap follows it. Since 0.6.0 it also has the game draw the markers on its own map, and says when a menu is open. Without it everything else works. Since 0.12.0 the overlay finds the game through Steam (or the running game, or a folder picked under Settings), offers to install the mod and UE4SS with one click, and updates an older mod by itself.
 - **Installer** (0.15.0). The .exe is now a one-click installer for the current Windows account (electron-builder's `nsis` target), with desktop and Start menu shortcuts and an uninstaller. It is still called `DragonwildsOverlay-<version>.exe`, **because 0.14.x copies look for that name**. Don't rename it.
 - **Updates** (0.14.0). At the start the app asks GitHub's API for the latest release and offers it. Since 0.22.0 it also looks every 4 hours while it runs (`keepLooking` in `src/main.js`, `EVERY` in `src/update.js`), and asks once the game is closed. It brings each version up once per start. Settings has a button and a switch. The `release` job in `.github/workflows/build.yml` publishes a release for each new version number in `package.json` that reaches `main`, so **raise that number with every change that users should get**. Before 0.14.0 there were no releases and no update check, so older copies must be replaced by hand.
@@ -53,6 +54,8 @@ README.md covers how to run, test and build it.
 | `test/install.ps1` | On GitHub's Windows computers only: installs over a running 0.14.1, updates, checks the clean-up and shortcuts, and uninstalls |
 | `src/dungeon.js`, `renderer/dungeon.js` | Ask the mod for dungeon pictures, tidy and keep them (`dungeons` folder next to `settings.json`), and show them on the minimap |
 | `src/lodestones.js` | Reads the mod's `lodestones.txt` and tells permanent lodestones from placed ones |
+| `src/stations.js` | Reads the mod's `station.txt` and works out which station it is |
+| `renderer/station.js` | The box with an open station's recipes |
 | `src/enemies.js` | Asks the mod for enemies and reads its `enemies.txt` |
 | `src/gamemap.js` | Writes the chosen markers for the mod (`icons.txt`, `icons\*.png`) and reads its answer (`icons-shown.txt`). The overlay hides its own markers only after an `ok` for the current list while the mod is running |
 | `renderer/recipes.js` | The recipe window |
@@ -96,6 +99,14 @@ README.md covers how to run, test and build it.
 3. Ten times a second it writes `enemies.txt`: a number that goes up, `id x y z name` for each one within 30,000 units that isn't hidden or dead, then `end`. Death comes from `GetAiHealthComponent():IsDead()`, checked twice a second, and the name from `GetUserReadableName()`, or else the class name.
 4. `src/enemies.js` drops them all after 3 seconds without a new number. `drawEnemies` in `renderer/minimap.js` keeps one dot for each id. In dungeons, dots more than 250 units above or below the player are faded.
 5. `mod-log.txt` gets one line for each kind: "Shown as an enemy: ..." or "Not shown as an enemy: ...", and how long the search took. **Start there if dots are missing, or shouldn't be there.**
+
+### How crafting stations work
+
+1. `stationKind` in `main.lua` tells a station's screen by its parts: the equipment bar without the compass, chest, map or build menu, and `WBP_Panel_C` (benches with a list of recipes) or `WBP_ProcessingStation_MainPanel_C` (stations with slots, such as the Tannery and Loom).
+2. It then writes `station.txt`: `open craft` or `open process`, `class <class of the controller's CurrentCraftingStation>` if there is one, a `text ...` line for each piece of text on that screen (`readTexts`), and `end`. It reads the screen four times in the first 2.5 seconds and then stops. When no station is open there is only `end`.
+3. `recognise` in `src/stations.js` looks for a text that equals a station's name in `data/recipes.json`, and otherwise for a class name with all the words of one. This is in the overlay and not in the mod, so it can be corrected without a game restart.
+4. If neither fits, the box asks which station it is. Its title always opens the list of stations, so a wrong guess can be corrected too.
+5. `mod-log.txt` gets a line "Station screen: ..." with what was found, and `overlay-log.txt` one with the station's name. **Start there if a station isn't recognised.**
 
 The square's size is in three files (`main.lua`, `src/dungeon.js`, `renderer/dungeon.js`). A unit test checks that they agree.
 
@@ -214,7 +225,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The overlay should stay up during play, like Overwolf apps, without leaving the game (asked 2026-12-25).
 - Always leave handover notes for ChatGPT or other AIs.
 
+- "Allow an overlay on the crafting stations. Based on which one you are on show a drop down for input or creation" (asked 2026-12-30, with a picture of the Tannery). The owner saw a picture of the design first and answered "build it".
+
 ## Assumptions made by the assistant
+
+- The station box only shows information. It doesn't put anything in the station's slots.
 
 - "Enemies" leaves out animals that the wiki calls not aggressive (chickens, cows, sheep, deer, kebbits, magpies, gyrfalcons, vultures, ravens), pets and training dummies. Rams, goats and chinchompas are aggressive there, so they show.
 - Enemy dots could count as a cheat in shared worlds. They aren't switched off there by themselves. The READMEs say to switch them off, and the owner was told.
@@ -252,6 +267,11 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 - The minimap still shows with Settings opened by itself, because the owner asked earlier for it to be arranged there.
 
 ## Not tested or unfinished
+
+- **0.23.0's station box hasn't been tried in the real game.** The owner pressed Ctrl+F9 at the Tannery and the Loom on 2026-12-30. Both files list exactly the same parts, so parts tell that a station is open but not which one. Reading its name from the screen's text, and what `CurrentCraftingStation` holds at such a station, are guesses until `mod-log.txt` from a real session shows them. The mod was only run against a stand-in for UE4SS (not in the repository) with the parts from the owner's seven Ctrl+F9 files: it reported a station for the Tannery, the Loom and the crafting bench, and none for the inventory, map, build menu and chest.
+- Stations with a screen of their own (enchanting, runecrafting, composter) are probably not noticed yet. Ask for a Ctrl+F9 file from each.
+- An Advanced Tannery only lists the two recipes that the wiki gives for it. Whether it also makes the Tannery's isn't known. The same goes for other advanced stations.
+- **Pinned recipes may hide in the inventory after using the build menu.** The owner's `mod-log.txt` of 2026-12-30 has "Screen taken for menu: build compass gear items", and `WBP_Panel_Building_C` was also listed at the Tannery and Loom. So that part seems to stay visible after building, and the inventory then counts as another menu. Leaving it out of `PARTS` might fix it, since `WBP_Building_MainPanel_C` also stands for the build menu. Not changed, because the owner hasn't reported it.
 
 - **0.21.0's enemy dots:** the owner tried them on 2026-12-29 and wrote "works, merge". Their log showed wolves, rams, vines and Garou under their proper names, sheep, kebbits and gyrfalcons left out, and 7 ms for the slowest search. It also had "couldn't tell whether one is dead" once, and a few creatures briefly under their class name ("Thane Beast" instead of "Garou Thane"). Our guess is that those were being removed or still being set up. Such a creature counts as alive, so if dots of dead enemies ever linger, start in `isDead`. Not seen yet: dungeons, sleeping vault statues (`..Statue_Character`, which do count as enemies), shared worlds, and slower PCs.
 - The first release run of 0.22.1 got stuck on 2026-12-29. The lodestone test moved the mouse in quick steps, and Leaflet leaves out a move within 32 ms of another, so the icon's name can fail to come up. Moves at one instant showed no name here, but the failure itself wasn't reproduced with the test's own moves (0 of 40), so this cause is an inference. The tests after it then failed too, and the last one hung until GitHub's 20 minutes were over. The tests now use `hover` in `test/app/app.test.js`, which pauses between moves. Use it for every check of an icon's name.

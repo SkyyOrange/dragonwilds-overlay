@@ -497,3 +497,28 @@ test('enemies are read when whole, asked for, and dropped when the game stops te
   watcher.stop();
   assert.deepStrictEqual(told.at(-1), []);
 });
+
+test('the open crafting station is recognised by its title, or else by its class', async () => {
+  const stations = require('../../src/stations');
+  const known = stations.names(require('../../data/recipes.json').recipes);
+  assert.ok(known.includes('Tannery') && known.includes('Loom') && !known.includes('Build Menu') && !known.includes(''));
+  const name = (...lines) => stations.recognise(stations.parse(`open process\r\n${lines.join('\r\n')}\r\nend\r\n`), known);
+  assert.strictEqual(name('class BP_BaseBuilding_Loom_C', 'text TANNERY', 'text ADD INPUT'), 'Tannery');
+  assert.strictEqual(name('text ADD INPUT', "text JEWELER’S BENCH"), "Jeweler's Bench");
+  assert.strictEqual(name('class BP_BaseBuilding_Tannery_Advanced_C', 'text Gerberei'), 'Advanced Tannery');
+  assert.strictEqual(name('class BP_BaseBuilding_BlacksmithBench_C'), "Blacksmith's Bench");
+  assert.strictEqual(name('class BP_Something_C', 'text ADD INPUT'), null);
+  assert.strictEqual(stations.parse('end\n'), false);
+  assert.strictEqual(stations.parse('open craft\ntext LOOM\n'), null);
+  assert.strictEqual(stations.parse(''), null);
+
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
+  const told = [];
+  const watcher = stations.watch((now) => told.push(now), known, folder);
+  for (const text of ['end\n', 'open process\ntext ADD INPUT\nend\n', 'open process\ntext LOOM\nend\n', 'end\n']) {
+    fs.writeFileSync(path.join(folder, 'station.txt'), text);
+    await new Promise((done) => { setTimeout(done, 250); });
+  }
+  watcher.stop();
+  assert.deepStrictEqual(told, [{ name: null }, { name: 'Loom' }, null]);
+});

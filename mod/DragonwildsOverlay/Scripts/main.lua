@@ -1,8 +1,9 @@
--- Version 12
+-- Version 13
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
--- it takes pictures from above for the overlay's minimap. It also says where the lodestones in your world and the enemies near you are.
+-- it takes pictures from above for the overlay's minimap. It also says where the lodestones in your world and the enemies near you are,
+-- and which crafting station is open.
 -- Everything goes through small files in %LOCALAPPDATA%\DragonwildsOverlay. Nothing is sent anywhere.
 local UEHelpers = require("UEHelpers")
 
@@ -69,7 +70,8 @@ end
 -- Which one it is. Pinned recipes stay up in the inventory. These parts of the game's screens tell them apart,
 -- as found with Ctrl+F9 on 2026-12-28. The game shows more than one of them at a time.
 local PARTS = {
-  WBP_Building_MainPanel_C = "build", WBP_Panel_Building_C = "build",
+  WBP_Building_MainPanel_C = "building", WBP_Panel_Building_C = "build",
+  WBP_ProcessingStation_MainPanel_C = "process", WBP_Panel_Processing_C = "processframe",
   WBP_WorldActorInventory_MainPanel_C = "chest", WBP_Panel_C = "craft", WBP_DominionMinimap_C = "map",
   WBP_Inventory_MainPanel_C = "items", WBP_Inventory_EquipmentBar_C = "gear", WBP_HUD_Compass_C = "compass",
 }
@@ -91,13 +93,91 @@ local function lookAtParts()
     if not valid(part[2]) then parts = nil; return nil end
     if part[2]:IsVisible() then on[part[1]] = true end
   end
-  if on.build or on.chest or on.craft then return "menu", on end
+  if on.build or on.building or on.chest or on.craft then return "menu", on end
   if on.map then return "map", on end
   if on.items and on.gear and on.compass then return "inventory", on end
   return "menu", on
 end
 
+-- ---- Which crafting station? -----------------------------------------------------
+-- station.txt gets what could name it: the class of the station the player is using, and the words on its screen.
+-- The overlay picks the station out of those, so that a mistake there can be put right without restarting the game.
+-- One "open craft" or "open process" line, then "class ..." and "text ..." lines, then "end". Only "end" when none is open.
+local MOST_PARTS, MOST_TEXTS = 1500, 80
+local stationTold = nil
+
+local function writeStation(lines)
+  lines[#lines + 1] = "end"
+  local text = table.concat(lines, "\n") .. "\n"
+  if text == stationTold then return end
+  local file = io.open(folder .. "station.txt", "w")
+  if not file then return end
+  file:write(text)
+  file:close()
+  stationTold = text
+end
+
+local umg = {}
+local function isWidget(widget, class)
+  if not valid(umg[class]) then umg[class] = StaticFindObject("/Script/UMG." .. class) end
+  return valid(umg[class]) and widget:IsA(umg[class])
+end
+
+-- Adds the words that show in a widget and everything in it, from top to bottom.
+local function readTexts(widget, texts, seen)
+  if not valid(widget) or seen.count >= MOST_PARTS or #texts >= MOST_TEXTS then return end
+  seen.count = seen.count + 1
+  if not widget:IsVisible() then return end
+  if isWidget(widget, "UserWidget") then
+    local tree = widget.WidgetTree
+    if valid(tree) then readTexts(tree.RootWidget, texts, seen) end
+  elseif isWidget(widget, "PanelWidget") then
+    for i = 0, widget:GetChildrenCount() - 1 do readTexts(widget:GetChildAt(i), texts, seen) end
+  elseif isWidget(widget, "TextBlock") then
+    local text = widget:GetText():ToString():gsub("%s+", " ")
+    if #text > 2 and #text < 60 and not seen[text] then seen[text] = true; texts[#texts + 1] = text end
+  end
+end
+
+-- The inventory shows its compass, and the others have a part of their own. Parts of a station's screen can call
+-- themselves visible after it's closed, so those come first.
+local function stationKind(on)
+  if not on.gear or on.compass or on.chest or on.map or on.building then return nil end
+  return on.craft and "craft" or on.process and "process" or nil
+end
+
+local function describeStation(controller, kind)
+  local lines = { "open " .. kind }
+  local ok, problem = pcall(function()
+    local station = controller.CurrentCraftingStation
+    if valid(station) then lines[#lines + 1] = "class " .. station:GetClass():GetFName():ToString() end
+  end)
+  if not ok then log("Couldn't read the station in use: " .. tostring(problem)) end
+  local texts, seen = {}, { count = 0 }
+  for _, part in ipairs(parts or {}) do
+    if part[1] == kind or (kind == "process" and part[1] == "processframe") then
+      ok, problem = pcall(readTexts, part[2], texts, seen)
+      if not ok then log("Couldn't read the station's screen: " .. tostring(problem)) end
+    end
+  end
+  for _, text in ipairs(texts) do lines[#lines + 1] = "text " .. text end
+  -- For when a station isn't recognised.
+  log("Station screen: " .. table.concat(lines, " | ", 1, math.min(#lines, 14)))
+  writeStation(lines)
+end
+
+writeStation({})
+
 local since = 0 -- how many turns a menu has been open
+local onNow = nil -- the parts seen in the last look
+
+-- The words can come a moment after the screen does, so it's read a few times and then left alone.
+local READ_AT = { [3] = true, [6] = true, [12] = true, [25] = true }
+
+local function updateStation(controller)
+  local kind = since > 0 and onNow and stationKind(onNow)
+  if not kind then writeStation({}) elseif READ_AT[since] then describeStation(controller, kind) end
+end
 
 local function whichMenu()
   since = since + 1
@@ -108,6 +188,7 @@ local function whichMenu()
     findParts()
     screen, on = lookAtParts()
   end
+  onNow = on
   if since == 6 and on then
     local names = {}
     for name in pairs(on) do names[#names + 1] = name end
@@ -162,6 +243,8 @@ local function writePosition(controller, pawn)
   else
     since = 0
   end
+  local told, problem = pcall(updateStation, controller)
+  if not told then log("Station failed: " .. tostring(problem)) end
   -- Opened each time so the overlay can read it in between. Fails quietly if the overlay has never run.
   local file = io.open(folder .. "position.txt", "w")
   if not file then return end

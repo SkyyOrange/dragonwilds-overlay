@@ -1085,6 +1085,86 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   assert.ok(!(await page.isVisible('#pins')));
 });
 
+test('an open crafting station shows its own recipes, by input and by creation', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  let n = 9000;
+  let screenNow = 'menu';
+  const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screenNow} end\n`), 100);
+  const say = (...lines) => fs.writeFileSync(path.join(folder, 'station.txt'), [...lines, 'end', ''].join('\n'));
+  try {
+    await page.evaluate(() => overlay.lock());
+    await page.waitForSelector('body.locked');
+    say('open process', 'text TANNERY', 'text ADD INPUT');
+    await page.waitForSelector('#station');
+    assert.match(await page.textContent('#station-name'), /^Tannery/);
+    // Minimized, it takes the mouse, and the game keeps the rest.
+    const at = await page.locator('#station-creation').boundingBox();
+    const takes = (x, y) => page.evaluate(([a, b]) => { pointer = true; checkMouse(a, b); return !through; }, [x, y]);
+    assert.ok(await takes(at.x + 5, at.y + 5));
+    assert.ok(!(await takes(700, 500)));
+
+    // Nothing picked yet, so the list is open.
+    await page.locator('#station-list .choice', { hasText: /^Leather$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /Makes 1 thing here.*2Leather.*1Adhesive.*1Hard Leather/s);
+    await shot('station-input');
+    await page.click('#station-creation');
+    await page.locator('#station-list .choice', { hasText: /^Draconic Leather$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /3 ways to make it/);
+    assert.strictEqual(await page.locator('#station-ways article').count(), 3);
+    await shot('station-creation');
+    await page.locator('#station-ways article .link').first().click();
+    assert.strictEqual(await page.locator('#station-ways article .link').first().textContent(), 'Unpin');
+    await page.locator('#station-ways article .link').first().click();
+
+    const before = await page.locator('#station').boundingBox();
+    await page.mouse.move(before.x + 210, before.y + 16);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 310, before.y + 66, { steps: 4 });
+    await page.mouse.up();
+    const after = await page.locator('#station').boundingBox();
+    assert.deepStrictEqual([after.x - before.x, after.y - before.y].map(Math.round), [100, 50]);
+
+    // An ingredient opens in the recipe window, and closing that comes back here.
+    await page.locator('#station-ways .ingredient', { hasText: 'Dragon Blood' }).click();
+    await page.waitForSelector('body.peek #recipe-detail h3:has-text("Dragon Blood")');
+    assert.ok(!(await page.isVisible('#station')));
+    await page.click('#recipe-close');
+    await page.waitForSelector('body.locked:not(.peek) #station');
+
+    await page.click('#station-fold');
+    assert.ok(!(await page.isVisible('#station-body')));
+    await page.click('#station-fold');
+
+    // Another one, which isn't recognised at first, so it asks.
+    say();
+    await page.waitForSelector('#station', { state: 'hidden' });
+    say('open craft', 'text SOMETHING');
+    await page.waitForSelector('#station');
+    assert.match(await page.textContent('#station-name'), /Which station/);
+    await page.locator('#station-list .choice', { hasText: /^Loom$/ }).click();
+    assert.match(await page.textContent('#station-name'), /^Loom/);
+    assert.ok(await page.locator('#station-list .choice').count() > 3);
+    await shot('station-list');
+
+    // Leaving the station's screen is enough, also if the mod doesn't say it closed.
+    screenNow = 'play';
+    await page.waitForSelector('#station', { state: 'hidden' });
+    screenNow = 'menu';
+    await page.waitForSelector('#station');
+    await page.evaluate(() => $('station-on').click());
+    assert.ok(!(await page.isVisible('#station')));
+    await page.evaluate(() => $('station-on').click());
+    const saved = (await page.evaluate(() => overlay.getSettings())).station;
+    assert.deepStrictEqual([saved.on, saved.open, saved.mode], [true, true, 'creation']);
+  } finally {
+    say();
+    clearInterval(alive);
+  }
+  await page.waitForFunction(() => !playing, null, { timeout: 6000 });
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
 test('only appears while the player is in the game', async () => {
   // What Windows says is in front, replaced by what this test says.
   const real = await app.evaluate(({ app: a }) => {

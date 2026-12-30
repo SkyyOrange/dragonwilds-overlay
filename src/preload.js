@@ -36,6 +36,8 @@ contextBridge.exposeInMainWorld('overlay', {
   lock: () => ipcRenderer.invoke('overlay:lock'),
   openWiki: (page) => ipcRenderer.invoke('wiki:open', page),
   mouseThrough: (value) => ipcRenderer.invoke('mouse:through', value, switches),
+  station: () => ipcRenderer.invoke('station'),
+  onStation: (fn) => ipcRenderer.on('station', (_e, value) => fn(value)),
   onEnemies: (fn) => ipcRenderer.on('enemies', (_e, list) => fn(list)),
   onPosition: (fn) => ipcRenderer.on('position', (_e, value) => fn(value)),
   modAction: (name) => ipcRenderer.invoke('mod:action', name),

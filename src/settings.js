@@ -20,6 +20,8 @@ const DEFAULTS = {
   // Recipes kept on screen. x and y are filled in the first time there is one.
   pins: { on: true, x: null, y: null, hideInMenus: true, items: [] },
   panel: { x: null, y: null }, // empty until it's moved
+  // The recipes of the crafting station that is open. mode: 'input' or 'creation'. open: not minimized.
+  station: { on: true, open: true, mode: 'input', x: null, y: null },
   native: true, // with the game mod, let the game draw the markers on its own map
   follow: true, // markers track the game's map by watching the screen
   // askMod: offer to install the game mod. gameFolder: only when picked by hand.
@@ -84,6 +86,10 @@ function cleanPanel(p) {
   return { x: at(p?.x), y: at(p?.y) };
 }
 
+function cleanStation(p) {
+  return { on: p?.on !== false, open: p?.open !== false, mode: p?.mode === 'creation' ? 'creation' : 'input', ...cleanPanel(p) };
+}
+
 function clean(s) {
   const views = {};
   for (const mode of ['own', 'game']) {
@@ -98,6 +104,7 @@ function clean(s) {
     mini: cleanMini(s.mini),
     pins: cleanPins(s.pins),
     panel: cleanPanel(s.panel),
+    station: cleanStation(s.station),
     follow: s.follow !== false,
     onlyInGame: s.onlyInGame !== false,
     native: s.native !== false,
