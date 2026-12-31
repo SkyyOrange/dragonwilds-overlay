@@ -432,17 +432,16 @@ function comeBack() {
   registerKeys();
   if (before === 'locked') setLocked(true);
   else {
-    setLocked(false);
+    setLocked(false, { next: before === 'open' ? null : before });
     moveToGame();
     // The game has only just come to the front, so leave it there.
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
-    if (before !== 'open') setAlone(before);
     onMap = withMap;
   }
 }
 
-function show() {
+function show(next = null) {
   if (!win) return;
   if (away) {
     away = null;
@@ -451,7 +450,7 @@ function show() {
   }
   moveToGame();
   if (mapOpen) mapWanted = true;
-  setLocked(false);
+  setLocked(false, { next });
   win.show();
   win.setAlwaysOnTop(true, 'screen-saver');
 }
@@ -509,9 +508,8 @@ function setAlone(what) {
 // Opens one window without the rest of the overlay.
 function showAlone(what) {
   const wanted = mapWanted;
-  show();
+  show(what);
   mapWanted = wanted;
-  setAlone(what);
 }
 
 // Next to the list if that's open, and otherwise by itself.
@@ -556,14 +554,15 @@ function waitForGame() {
   win.hide();
   globalShortcut.unregisterAll();
   // Already minimized when it shows again.
-  if (alone) setAlone(null);
+  alone = null;
   locked = true;
   onMap = false;
-  win.webContents.send('locked', true, ++switches);
+  win.webContents.send('locked', true, ++switches, null);
 }
 
 // Locked means the markers and the panel's title stay on screen, but every key and all other clicks go to the game.
-function setLocked(value, { focus = true } = {}) {
+// next: the only window to open, if not everything. The page hears of both at once, or it would draw what's in between for a moment.
+function setLocked(value, { focus = true, next = null } = {}) {
   if (!win) return;
   if (value && (forced || away)) { waitForGame(); return; }
   if (borrowed && value) returnKeyboard();
@@ -572,7 +571,7 @@ function setLocked(value, { focus = true } = {}) {
   locked = value;
   onMap = !value && mapOpen;
   if (value) doneTyping();
-  if (alone) setAlone(null);
+  alone = next;
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   taking = !value;
@@ -590,7 +589,7 @@ function setLocked(value, { focus = true } = {}) {
     win.setSkipTaskbar(true);
     if (focus && win.isVisible()) win.focus();
   }
-  win.webContents.send('locked', value, ++switches);
+  win.webContents.send('locked', value, ++switches, alone);
 }
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.

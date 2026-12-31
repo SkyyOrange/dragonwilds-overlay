@@ -1026,7 +1026,7 @@ function setUpPanel() {
 // ---- Start ---------------------------------------------------------------
 async function init() {
   let latestLocked; // it can change while everything else is still loading
-  overlay.onLocked((value) => { latestLocked = value; });
+  overlay.onLocked((...now) => { latestLocked = now; });
   // Where the mouse is, and whether it goes through to the game. Its moves usually arrive as events too, but not always.
   overlay.onMouse((x, y, passing, pressed) => {
     if (passing) holding = false; // nothing of ours can be held then
@@ -1160,7 +1160,8 @@ async function init() {
     if (document.body.classList.contains('locked')) overlay.recipes();
     else showRecipes(!recipes.shown);
   });
-  overlay.onAlone((value) => {
+  const showAlone = (value) => {
+    if (value === alone) return;
     alone = value;
     document.body.classList.toggle('peek', !!value);
     document.body.classList.toggle('settings-alone', value === 'settings');
@@ -1172,7 +1173,8 @@ async function init() {
     if (value === 'settings') openSettings();
     else closeSettings();
     if (mouseAt) checkMouse(...mouseAt);
-  });
+  };
+  overlay.onAlone(showAlone);
 
   setMode(settings.mode);
   const byId = new Map(entries.map((e) => [e.id, e]));
@@ -1300,8 +1302,13 @@ async function init() {
     // The mouse may still be on the title, which takes clicks either way.
     if (mouseAt) checkMouse(...mouseAt);
   };
-  overlay.onLocked(showLocked);
-  showLocked(latestLocked ?? data.locked);
+  const showState = (value, what) => {
+    if (value) showAlone(what);
+    showLocked(value);
+    if (!value) showAlone(what);
+  };
+  overlay.onLocked(showState);
+  showState(...(latestLocked ?? [data.locked, null]));
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if ($('settings').open) { doneSettings(); return; }

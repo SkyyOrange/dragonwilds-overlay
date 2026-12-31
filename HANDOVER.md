@@ -8,7 +8,7 @@ In the owner's words: "I want to have an ingame overlay over the map of Runescap
 
 ## Current state
 
-Version 0.23.2 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
+Version 0.23.3 is a working Electron app for Windows. It is a transparent, always-on-top window with a searchable list and map markers.
 
 - Resources, mobs, quests and a few useful places (lodestones, vaults, treasure, lore notes, merchants).
 - Two views: **Overlay map** (our own full map) and **On game map** (markers that follow the game's map as it moves and zooms, with manual line-up as a fallback). In the second view the mouse goes to the game except over the overlay's own controls, so the list and the game's map can be used together.
@@ -271,7 +271,8 @@ Coordinates are game units. The map projection numbers in `renderer/app.js` come
 
 ## Not tested or unfinished
 
-- **0.23.2's incense burners and vessels haven't been tried in the real game.** On 0.23.1 the owner's log shows the Compost Bin and the Jeweller's Bench recognised, and the owner said "the incense burner and blessed vessel ones are not showing up" (2026-12-30). The log has no "Station screen" line for those two, so 0.23.1 ruled them out by the other parts on screen, most likely the compass. It does show that `coveredBy` works: the closed prayer screen was "covered by WBP_PrayerFuel_MainPanel_C" and still held the title "Incense Burner". 0.23.2 goes by that. The mod was only run against a stand-in for UE4SS (not in the repository) built after that log. The owner hasn't said anything about the search yet.
+- **Incense burners and vessels work since 0.23.2.** The owner's log of 2026-12-30 shows "station Incense Burner" and "station Blessed Vessel" several times, and the owner hasn't reported them missing since. 0.23.1 had ruled them out by the other parts on screen. The stand-in for UE4SS that the mod is tried against isn't in the repository.
+- **The flicker fixed in 0.23.3 hasn't been checked in the real game.** Opening or closing Recipes from a minimized overlay showed the expanded panel for a moment (reported on 0.23.2): the page heard "not minimized" and "only Recipes" in two messages and could draw in between. `setLocked` in `src/main.js` now sends both in one (`next`), and `showState` in `renderer/app.js` applies them together. The app test failed with 2 such moments before the fix and has none now. Keep any new switch between those states in one message.
 - `CurrentCraftingStation` gave nothing at any station in that log, so recognition in other languages than English probably doesn't work.
 - The log also has "a press on station-creation didn't arrive" twice. The box then does what the press would have done, a quarter of a second later, like the panel's title.
 - Runecrafting has a screen of its own and probably isn't noticed yet. Ask for a Ctrl+F9 file.

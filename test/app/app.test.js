@@ -1125,11 +1125,19 @@ test('an open crafting station shows its own recipes, by input and by creation',
     assert.deepStrictEqual([after.x - before.x, after.y - before.y].map(Math.round), [100, 50]);
 
     // An ingredient opens in the recipe window, and closing that comes back here.
+    // The panel never shows as expanded in between, not even for a moment (reported on 0.23.2).
+    await page.evaluate(() => {
+      window.flashes = 0;
+      const { classList } = document.body;
+      window.watcher = new MutationObserver(() => { if (!classList.contains('locked') && !classList.contains('peek')) window.flashes++; });
+      window.watcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    });
     await page.locator('#station-ways .ingredient', { hasText: 'Dragon Blood' }).click();
     await page.waitForSelector('body.peek #recipe-detail h3:has-text("Dragon Blood")');
     assert.ok(!(await page.isVisible('#station')));
     await page.click('#recipe-close');
     await page.waitForSelector('body.locked:not(.peek) #station');
+    assert.strictEqual(await page.evaluate(() => { window.watcher.disconnect(); return window.flashes; }), 0);
 
     await page.click('#station-fold');
     assert.ok(!(await page.isVisible('#station-body')));
