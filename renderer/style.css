@@ -261,6 +261,8 @@ button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; paddi
 #station-name { color: var(--ink); font-weight: 600; font-size: 16px; }
 #station-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 2px 12px 12px; }
 #station .switch { flex: none; }
+#station-search { flex: none; }
+#station-list p { margin: 4px 10px; color: var(--dim); }
 #station-pick { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 10px; border-color: var(--gold); text-align: left; }
 #station-pick span:not(.item) { flex: 1; }
 #station-pick.empty span { color: var(--dim); }

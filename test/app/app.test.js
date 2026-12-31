@@ -1094,7 +1094,7 @@ test('an open crafting station shows its own recipes, by input and by creation',
   try {
     await page.evaluate(() => overlay.lock());
     await page.waitForSelector('body.locked');
-    say('open process', 'text TANNERY', 'text ADD INPUT');
+    say('open process', 'panel shown A', 'text TANNERY', 'text ADD INPUT');
     await page.waitForSelector('#station');
     assert.match(await page.textContent('#station-name'), /^Tannery/);
     // Minimized, it takes the mouse, and the game keeps the rest.
@@ -1135,10 +1135,46 @@ test('an open crafting station shows its own recipes, by input and by creation',
     assert.ok(!(await page.isVisible('#station-body')));
     await page.click('#station-fold');
 
+    // Searching takes the keyboard from the game until something is picked.
+    const borrowed = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocusable());
+    const until = async (want) => { for (let i = 0; i < 30 && (await borrowed()) !== want; i++) await page.waitForTimeout(50); assert.strictEqual(await borrowed(), want); };
+    await until(false);
+    await page.click('#station-search');
+    await until(true);
+    await page.keyboard.type('blue dr');
+    assert.deepStrictEqual(await page.locator('#station-list .choice').allTextContents(), ['Blue Dragon Leather']);
+    await shot('station-search');
+    await page.keyboard.press('Enter');
+    assert.match(await page.textContent('#station-pick'), /Blue Dragon Leather/);
+    assert.strictEqual(await page.inputValue('#station-search'), '');
+    await until(false);
+    await page.click('#station-search');
+    await until(true);
+    await page.keyboard.type('zzz');
+    assert.match(await page.textContent('#station-list'), /Nothing here matches/);
+    await page.keyboard.press('Escape');
+    await until(false);
+    assert.ok(await page.evaluate(() => document.body.classList.contains('locked')));
+
+    // The compost bin, and those that only help with prayers.
+    say('open other', 'panel shown A', 'text COMPOST BIN', 'text 10/1,000');
+    await page.waitForSelector('#station-name:has-text("Compost Bin")');
+    await page.click('#station-input');
+    await page.locator('#station-list .choice', { hasText: /^Antler$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /1Antler.*10Compost/s);
+    assert.strictEqual(await page.locator('#station-ways .link').count(), 0);
+    await shot('station-compost');
+    say('open other', 'panel covered A by B', 'text COMPOST BIN', 'panel shown C', 'text INCENSE BURNER');
+    await page.waitForSelector('#station-name:has-text("Incense Burner")');
+    assert.match(await page.textContent('#station-ways'), /Works here:.*Incense Sticks\+100% Prayer XP.*Aromatic Incense Sticks\+325% Prayer XP/s);
+    assert.ok(!(await page.isVisible('#station-search')) && !(await page.isVisible('#station-input')));
+    await shot('station-incense');
+    await page.evaluate(() => $('station-creation').click());
+
     // Another one, which isn't recognised at first, so it asks.
     say();
     await page.waitForSelector('#station', { state: 'hidden' });
-    say('open craft', 'text SOMETHING');
+    say('open craft', 'panel shown A', 'text SOMETHING');
     await page.waitForSelector('#station');
     assert.match(await page.textContent('#station-name'), /Which station/);
     await page.locator('#station-list .choice', { hasText: /^Loom$/ }).click();

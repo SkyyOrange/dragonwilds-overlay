@@ -444,6 +444,17 @@ test('every ingredient that nobody makes says where to get it', () => {
   assert.ok(!/[{}|<>]|\[\[/.test([...Object.values(places).flat(), ...Object.values(items).flatMap((i) => [i.about, i.hint])].join(' ')), 'leftover wiki markup');
 });
 
+test('shipped station entries are complete', () => {
+  const { pictures } = require('../../data/recipes.json');
+  const { recipes } = require('../../data/stations.json');
+  assert.ok(recipes.length > 100);
+  for (const r of recipes) {
+    assert.ok(r.at && r.mats.length === 1 && (r.gives || (r.out && r.qty > 0)), JSON.stringify(r));
+    for (const n of [r.picture, r.mats[0][0]]) assert.ok(!n || pictures[n] != null, n);
+  }
+  assert.deepStrictEqual(recipes.filter((r) => r.at === 'Blessed Vessel').map((r) => [r.mats[0][0], r.gives]), [['Holy Water', '+200% Prayer XP'], ['Sacred Oil', '+400% Prayer XP']]);
+});
+
 test('shipped recipes are complete', () => {
   const data = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/recipes.json'), 'utf8'));
   assert.ok(data.recipes.length > 1700);
@@ -500,14 +511,24 @@ test('enemies are read when whole, asked for, and dropped when the game stops te
 
 test('the open crafting station is recognised by its title, or else by its class', async () => {
   const stations = require('../../src/stations');
-  const known = stations.names(require('../../data/recipes.json').recipes);
-  assert.ok(known.includes('Tannery') && known.includes('Loom') && !known.includes('Build Menu') && !known.includes(''));
-  const name = (...lines) => stations.recognise(stations.parse(`open process\r\n${lines.join('\r\n')}\r\nend\r\n`), known);
-  assert.strictEqual(name('class BP_BaseBuilding_Loom_C', 'text TANNERY', 'text ADD INPUT'), 'Tannery');
-  assert.strictEqual(name('text ADD INPUT', "text JEWELER’S BENCH"), "Jeweler's Bench");
-  assert.strictEqual(name('class BP_BaseBuilding_Tannery_Advanced_C', 'text Gerberei'), 'Advanced Tannery');
-  assert.strictEqual(name('class BP_BaseBuilding_BlacksmithBench_C'), "Blacksmith's Bench");
-  assert.strictEqual(name('class BP_Something_C', 'text ADD INPUT'), null);
+  const known = stations.names([...require('../../data/recipes.json').recipes, ...require('../../data/stations.json').recipes]);
+  for (const n of ['Tannery', 'Loom', 'Compost Bin', 'Incense Burner', 'Blessed Vessel']) assert.ok(known.includes(n), n);
+  assert.ok(!known.includes('Build Menu') && !known.includes(''));
+  const name = (kind, ...lines) => stations.recognise(stations.parse(`open ${kind}\r\n${lines.join('\r\n')}\r\nend\r\n`), known);
+  assert.strictEqual(name('process', 'class BP_BaseBuilding_Loom_C', 'panel shown A', 'text TANNERY', 'text ADD INPUT'), 'Tannery');
+  // The game's spelling, seen on 2026-12-30. The wiki has one l.
+  assert.strictEqual(name('craft', 'panel shown A', 'text Craft', "text Jeweller's Bench"), "Jeweler's Bench");
+  assert.strictEqual(name('process', 'class BP_BaseBuilding_Tannery_Advanced_C', 'panel shown A', 'text Gerberei'), 'Advanced Tannery');
+  assert.strictEqual(name('craft', 'class BP_BaseBuilding_BlacksmithBench_C'), "Blacksmith's Bench");
+  assert.strictEqual(name('craft', 'class BP_Something_C', 'panel shown A', 'text ADD INPUT'), null);
+  // What the compost part says before it's used, also at other stations.
+  const unused = ['text Title', 'text 20/100', 'text Super Compost Bin', 'text Sub text line here'];
+  assert.strictEqual(name('other', 'panel shown A', ...unused), false);
+  assert.strictEqual(name('other', 'panel shown A', 'text Compost Bin', ...unused.slice(1)), 'Compost Bin');
+  assert.strictEqual(name('other', 'panel shown A', 'text Super Compost Bin', 'text 10/1,000', 'text Add items to compost'), 'Super Compost Bin');
+  // The title of a station closed earlier.
+  assert.strictEqual(name('other', 'panel covered A by B', 'text Compost Bin', 'panel shown C', 'text Blessed Vessel'), 'Blessed Vessel');
+  assert.strictEqual(name('other', 'panel shown A', 'text Compost Bin', 'panel shown C', 'text Blessed Vessel'), null);
   assert.strictEqual(stations.parse('end\n'), false);
   assert.strictEqual(stations.parse('open craft\ntext LOOM\n'), null);
   assert.strictEqual(stations.parse(''), null);
@@ -515,7 +536,7 @@ test('the open crafting station is recognised by its title, or else by its class
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'dwo-'));
   const told = [];
   const watcher = stations.watch((now) => told.push(now), known, folder);
-  for (const text of ['end\n', 'open process\ntext ADD INPUT\nend\n', 'open process\ntext LOOM\nend\n', 'end\n']) {
+  for (const text of ['end\n', 'open process\npanel shown A\ntext ADD INPUT\nend\n', 'open process\npanel shown A\ntext LOOM\nend\n', 'end\n', 'open other\npanel shown A\ntext Shop\nend\n']) {
     fs.writeFileSync(path.join(folder, 'station.txt'), text);
     await new Promise((done) => { setTimeout(done, 250); });
   }

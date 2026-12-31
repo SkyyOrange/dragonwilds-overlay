@@ -1,4 +1,4 @@
--- Version 13
+-- Version 14
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -71,7 +71,8 @@ end
 -- as found with Ctrl+F9 on 2026-12-28. The game shows more than one of them at a time.
 local PARTS = {
   WBP_Building_MainPanel_C = "building", WBP_Panel_Building_C = "build",
-  WBP_ProcessingStation_MainPanel_C = "process", WBP_Panel_Processing_C = "processframe",
+  WBP_ProcessingStation_MainPanel_C = "process", WBP_Panel_Processing_C = "compost", WBP_Composter_Body_C = "compost",
+  WBP_Panel_PrayerFuel_C = "fuel", WBP_PrayerFuel_StationBody_C = "fuel", WBP_Enchanting_StationBody_C = "enchant",
   WBP_WorldActorInventory_MainPanel_C = "chest", WBP_Panel_C = "craft", WBP_DominionMinimap_C = "map",
   WBP_Inventory_MainPanel_C = "items", WBP_Inventory_EquipmentBar_C = "gear", WBP_HUD_Compass_C = "compass",
 }
@@ -102,7 +103,7 @@ end
 -- ---- Which crafting station? -----------------------------------------------------
 -- station.txt gets what could name it: the class of the station the player is using, and the words on its screen.
 -- The overlay picks the station out of those, so that a mistake there can be put right without restarting the game.
--- One "open craft" or "open process" line, then "class ..." and "text ..." lines, then "end". Only "end" when none is open.
+-- One "open craft", "open process" or "open other" line, then "class ...", "panel shown ..." or "panel covered ..." and "text ..." lines, then "end". Only "end" when none is open.
 local MOST_PARTS, MOST_TEXTS = 1500, 80
 local stationTold = nil
 
@@ -117,33 +118,81 @@ local function writeStation(lines)
   stationTold = text
 end
 
-local umg = {}
-local function isWidget(widget, class)
-  if not valid(umg[class]) then umg[class] = StaticFindObject("/Script/UMG." .. class) end
-  return valid(umg[class]) and widget:IsA(umg[class])
+local classes = {}
+local function isWidget(widget, path)
+  if not valid(classes[path]) then classes[path] = StaticFindObject(path) end
+  return valid(classes[path]) and widget:IsA(classes[path])
 end
+local USER, SWITCHER = "/Script/UMG.UserWidget", "/Script/UMG.WidgetSwitcher"
 
 -- Adds the words that show in a widget and everything in it, from top to bottom.
 local function readTexts(widget, texts, seen)
   if not valid(widget) or seen.count >= MOST_PARTS or #texts >= MOST_TEXTS then return end
   seen.count = seen.count + 1
   if not widget:IsVisible() then return end
-  if isWidget(widget, "UserWidget") then
+  if isWidget(widget, USER) then
     local tree = widget.WidgetTree
     if valid(tree) then readTexts(tree.RootWidget, texts, seen) end
-  elseif isWidget(widget, "PanelWidget") then
+  elseif isWidget(widget, "/Script/UMG.PanelWidget") then
     for i = 0, widget:GetChildrenCount() - 1 do readTexts(widget:GetChildAt(i), texts, seen) end
-  elseif isWidget(widget, "TextBlock") then
+  elseif isWidget(widget, "/Script/UMG.TextBlock") then
     local text = widget:GetText():ToString():gsub("%s+", " ")
     if #text > 2 and #text < 60 and not seen[text] then seen[text] = true; texts[#texts + 1] = text end
   end
 end
 
--- The inventory shows its compass, and the others have a part of their own. Parts of a station's screen can call
--- themselves visible after it's closed, so those come first.
+-- What keeps a widget off the screen, or nil. Its own IsVisible doesn't tell when something around it is hidden or shows another page.
+local function coveredBy(widget)
+  for _ = 1, 60 do
+    local name = widget:GetClass():GetFName():ToString()
+    if not widget:IsVisible() then return name end
+    if isWidget(widget, "/Script/CommonUI.CommonActivatableWidget") and not widget:IsActivated() then return name .. " (not active)" end
+    local around = widget:GetParent()
+    if valid(around) then
+      if isWidget(around, SWITCHER) then
+        local page = around:GetActiveWidget()
+        if valid(page) and page:GetAddress() ~= widget:GetAddress() then return name .. " (another page)" end
+      end
+    else
+      local tree = widget:GetOuter()
+      around = valid(tree) and tree:GetOuter() or nil
+      if not valid(around) or not isWidget(around, USER) then return nil end
+    end
+    widget = around
+  end
+  return nil
+end
+
+-- Stations with a list of recipes and those with slots have a part that is only there while they're open. The compost bins,
+-- incense burners, vessels and maybe others have none, so "other" can also be a screen that isn't a station.
+-- The inventory shows its compass, and the other screens have a part of their own.
+local FRAMES = { compost = "other", fuel = "other", enchant = "other" }
 local function stationKind(on)
   if not on.gear or on.compass or on.chest or on.map or on.building then return nil end
-  return on.craft and "craft" or on.process and "process" or nil
+  if on.craft then return "craft" elseif on.process then return "process" end
+  for kind in pairs(FRAMES) do if on[kind] then return "other" end end
+  return nil
+end
+
+-- A "panel" line for each part of that kind, saying whether it's really on screen, and then its words.
+local function readPanels(kind, lines)
+  local chosen = {}
+  for _, part in ipairs(parts or {}) do
+    if part[1] == kind or FRAMES[part[1]] == kind then chosen[#chosen + 1] = part end
+  end
+  -- Around the slots of a station such as the Tannery. Whether the title is in this one or in its own part isn't known.
+  for _, part in ipairs(kind == "process" and parts or {}) do
+    if part[1] == "compost" then chosen[#chosen + 1] = part end
+  end
+  for _, part in ipairs(chosen) do
+    local ok, cover = pcall(coveredBy, part[2])
+    if not ok then log("Couldn't tell whether a station's part is on screen: " .. tostring(cover)); cover = nil end
+    local texts = {}
+    local read, problem = pcall(readTexts, part[2], texts, { count = 0 })
+    if not read then log("Couldn't read the station's screen: " .. tostring(problem)) end
+    lines[#lines + 1] = "panel " .. (cover and "covered " or "shown ") .. part[2]:GetClass():GetFName():ToString() .. (cover and " by " .. cover or "")
+    for _, text in ipairs(texts) do lines[#lines + 1] = "text " .. text end
+  end
 end
 
 local function describeStation(controller, kind)
@@ -153,16 +202,9 @@ local function describeStation(controller, kind)
     if valid(station) then lines[#lines + 1] = "class " .. station:GetClass():GetFName():ToString() end
   end)
   if not ok then log("Couldn't read the station in use: " .. tostring(problem)) end
-  local texts, seen = {}, { count = 0 }
-  for _, part in ipairs(parts or {}) do
-    if part[1] == kind or (kind == "process" and part[1] == "processframe") then
-      ok, problem = pcall(readTexts, part[2], texts, seen)
-      if not ok then log("Couldn't read the station's screen: " .. tostring(problem)) end
-    end
-  end
-  for _, text in ipairs(texts) do lines[#lines + 1] = "text " .. text end
+  readPanels(kind, lines)
   -- For when a station isn't recognised.
-  log("Station screen: " .. table.concat(lines, " | ", 1, math.min(#lines, 14)))
+  log("Station screen: " .. table.concat(lines, " | ", 1, math.min(#lines, kind == "other" and 60 or 24)))
   writeStation(lines)
 end
 
@@ -219,6 +261,7 @@ local function describeScreen()
     end
   end
   table.sort(lines)
+  for _, kind in ipairs({ "craft", "process", "other" }) do pcall(readPanels, kind, lines) end
   local path = folder .. "screen-" .. os.date("%H%M%S") .. ".txt"
   local file = io.open(path, "w")
   if not file then return end

@@ -450,7 +450,7 @@ let press = null; // { at, x, y, button, drag, done }
 const arrived = () => pressedAt > press.at - LATE_MS;
 
 function checkPress(x, y) {
-  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button, #station button');
+  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button, #station button, #station-search');
   if (!on || through || !document.body.classList.contains('locked')) { press = null; return; }
   const mine = { at: performance.now(), x, y, button: on.id !== 'panel-bar' && on };
   press = mine;
@@ -1132,8 +1132,8 @@ async function init() {
     if (document.body.classList.contains('locked')) { opening = show; overlay.recipes(); } else { showRecipes(true); show(); }
   };
   recipes.usePins(pins);
-  station = Station.create(data.recipes.recipes, settings.station, {
-    picture: recipes.picture, pins,
+  station = Station.create([...data.recipes.recipes, ...data.stations.recipes], settings.station, {
+    picture: recipes.picture, pins, keyboard: overlay.keyboard,
     openItem: (name) => openRecipe(() => recipes.openItem(name)),
     save: () => overlay.setSettings({ station: settings.station }),
   });
