@@ -7,6 +7,7 @@ const gamemap = require('./gamemap');
 const dungeon = require('./dungeon');
 const lodestones = require('./lodestones');
 const enemies = require('./enemies');
+const stations = require('./stations');
 const presence = require('./presence');
 const modinstall = require('./modinstall');
 const update = require('./update');
@@ -30,9 +31,11 @@ let quitting = false;
 let browserWait; // timer while a wiki page opens
 let notice = ''; // about shortcuts that had to change, shown when the overlay opens
 let pingFrom = false; // Map was pressed in the recipe window while it was open alone
+let borrowed = false; // minimized, but with the keyboard, for the search in the station box
 let typing = false; // in one of our own search boxes
 let stones; // the permanent lodestones and those placed in the player's world
 let things; // vault cores, chests and vents seen in dungeons
+let station; // the crafting station that is open in the game
 let mod; // what the game mod reports: { alive, inWorld }
 let away = null; // while the player isn't in the game: 'open', 'locked' or what was open alone, to go back to
 let seen = null; // what presence.js last saw in front
@@ -64,6 +67,7 @@ function start() {
   things = dungeon.watchThings({ tell: (list) => win.webContents.send('dungeon-things', list), file: path.join(dungeonStore(), 'things.json') });
   stones = lodestones.watch((all) => { note(`${all.placed.length} placed lodestones`); win.webContents.send('lodestones', all); });
   enemies.watch((list) => win.webContents.send('enemies', list));
+  station = stations.watch((now) => { note(now ? `station ${now.name ?? 'not recognised'}` : 'station closed'); win.webContents.send('station', now); }, stations.names([...readData('recipes.json').recipes, ...readData('stations.json').recipes]));
   replaceTakenKeys();
   if (app.isPackaged) update.cleanUp(path.dirname(process.execPath), downloads(), app.getVersion());
   // One question at a time.
@@ -118,6 +122,7 @@ function createWindow() {
   win.webContents.session.webRequest.onBeforeSendHeaders({ urls: [TILES + '*'] }, (details, done) => {
     done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': `dragonwilds-map-overlay/${app.getVersion()}` } });
   });
+  win.on('blur', returnKeyboard);
   win.on('close', (e) => { if (!quitting) { e.preventDefault(); play(); } });
   // Wait for the game, then start minimized.
   if (settings.onlyInGame) away = 'locked';
@@ -411,6 +416,8 @@ function followPress() {
 }
 
 function leave() {
+  borrowed = false;
+  typing = false;
   away = alone ?? (locked ? 'locked' : 'open');
   if (alone) setAlone(null);
   win.hide();
@@ -425,17 +432,16 @@ function comeBack() {
   registerKeys();
   if (before === 'locked') setLocked(true);
   else {
-    setLocked(false);
+    setLocked(false, { next: before === 'open' ? null : before });
     moveToGame();
     // The game has only just come to the front, so leave it there.
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
-    if (before !== 'open') setAlone(before);
     onMap = withMap;
   }
 }
 
-function show() {
+function show(next = null) {
   if (!win) return;
   if (away) {
     away = null;
@@ -444,7 +450,7 @@ function show() {
   }
   moveToGame();
   if (mapOpen) mapWanted = true;
-  setLocked(false);
+  setLocked(false, { next });
   win.show();
   win.setAlwaysOnTop(true, 'screen-saver');
 }
@@ -474,6 +480,26 @@ function doneTyping() {
   if (!away) registerKeys();
 }
 
+// Minimized, the game has the keyboard. Searching at a station needs it for a moment.
+function borrowKeyboard() {
+  if (!locked || away || borrowed || !win.isVisible()) return;
+  borrowed = true;
+  typing = true;
+  registerKeys();
+  win.setFocusable(true);
+  win.setSkipTaskbar(true);
+  win.focus();
+}
+
+function returnKeyboard() {
+  if (!borrowed) return;
+  borrowed = false;
+  doneTyping();
+  if (win.isFocused() && !presence.returnToGame()) win.blur();
+  win.setFocusable(false);
+  win.setAlwaysOnTop(true, 'screen-saver');
+}
+
 function setAlone(what) {
   alone = what;
   win.webContents.send('alone', what);
@@ -482,9 +508,8 @@ function setAlone(what) {
 // Opens one window without the rest of the overlay.
 function showAlone(what) {
   const wanted = mapWanted;
-  show();
+  show(what);
   mapWanted = wanted;
-  setAlone(what);
 }
 
 // Next to the list if that's open, and otherwise by itself.
@@ -529,21 +554,24 @@ function waitForGame() {
   win.hide();
   globalShortcut.unregisterAll();
   // Already minimized when it shows again.
-  if (alone) setAlone(null);
+  alone = null;
   locked = true;
   onMap = false;
-  win.webContents.send('locked', true, ++switches);
+  win.webContents.send('locked', true, ++switches, null);
 }
 
 // Locked means the markers and the panel's title stay on screen, but every key and all other clicks go to the game.
-function setLocked(value, { focus = true } = {}) {
+// next: the only window to open, if not everything. The page hears of both at once, or it would draw what's in between for a moment.
+function setLocked(value, { focus = true, next = null } = {}) {
   if (!win) return;
   if (value && (forced || away)) { waitForGame(); return; }
+  if (borrowed && value) returnKeyboard();
+  borrowed = false;
   const before = locked;
   locked = value;
   onMap = !value && mapOpen;
   if (value) doneTyping();
-  if (alone) setAlone(null);
+  alone = next;
   // Forwarding still tells us where the mouse is, so names can appear over the game's map.
   win.setIgnoreMouseEvents(value, { forward: true });
   taking = !value;
@@ -561,7 +589,7 @@ function setLocked(value, { focus = true } = {}) {
     win.setSkipTaskbar(true);
     if (focus && win.isVisible()) win.focus();
   }
-  win.webContents.send('locked', value, ++switches);
+  win.webContents.send('locked', value, ++switches, alone);
 }
 
 // Opens the recipe window. Unless the whole overlay is open, it comes up alone over the game.
@@ -615,7 +643,7 @@ function quit() {
 }
 
 const readData = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', name), 'utf8'));
-ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), sources: readData('sources.json'), bonuses: readData('bonuses.json'), hasMod: position.hasMod(), visible: win.isVisible(), locked, notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
+ipcMain.handle('data:get', () => ({ ...readData('markers.json'), icons: readData('icons.json'), recipes: readData('recipes.json'), stations: readData('stations.json'), sources: readData('sources.json'), bonuses: readData('bonuses.json'), hasMod: position.hasMod(), visible: win.isVisible(), locked, notice, mod: modState, update: updateState, version: app.getVersion(), keyNames: settingsFile.NAMES }));
 ipcMain.handle('data:map-index', () => fs.readFileSync(path.join(__dirname, '..', 'data', 'map-index.bin')));
 ipcMain.handle('screen:source', async () => {
   const display = screen.getDisplayMatching(win.getBounds());
@@ -641,6 +669,7 @@ ipcMain.handle('keys:typing', (_e, value) => {
     registerKeys();
   }
 });
+ipcMain.handle('keyboard', (_e, value) => (value === true ? borrowKeyboard() : returnKeyboard()));
 ipcMain.handle('keys:pause', () => globalShortcut.unregisterAll());
 ipcMain.handle('keys:set', (_e, name, key) => {
   const before = settings;
@@ -660,6 +689,7 @@ ipcMain.handle('keys:set', (_e, name, key) => {
 ipcMain.handle('dungeon:list', () => dungeon.list(dungeonStore()));
 ipcMain.handle('dungeon:things', () => things?.get() ?? []);
 ipcMain.handle('lodestones', () => stones?.get() ?? { placed: [], permanent: [] });
+ipcMain.handle('station', () => station?.get() ?? null);
 ipcMain.handle('dungeon:load', (_e, name) => dungeon.load(dungeonStore(), name));
 ipcMain.handle('game-icons:set', (_e, icons) => gamemap.send(icons));
 // With the list open over the game's map, only the list itself takes the mouse.

@@ -7,6 +7,7 @@ This optional mod connects the overlay to the game:
 - It tells the overlay when a menu is open, so the minimap can hide.
 - It tells the overlay where the lodestones in your world are, so the minimap can show them.
 - It tells the overlay where the living enemies near you are, so the minimap can show them as red dots.
+- It tells the overlay which crafting station is open, by reading the words on that screen, so it can show the station's recipes.
 - In dungeons it takes pictures of the rooms around you from above, which become the minimap's picture, and says where vault cores, chests, anima vents and ore nodes are.
 
 It works through small files in `%LOCALAPPDATA%\DragonwildsOverlay` on your computer. It doesn't change the game's files and sends nothing over the internet. The overlay works without it.

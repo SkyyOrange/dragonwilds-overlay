@@ -45,6 +45,10 @@ Windows leaves the overlay out of screenshots and recordings, because the overla
 
 Minimized, **Overlay map** leaves only the bar and the minimap. **On game map** leaves the markers too.
 
+### Crafting stations
+
+With the [optional mod](mod/README.md), opening a crafting station brings up a box with that station's recipes. Under **Input**, pick something you have to see what it makes there. Under **Creation**, pick something to see what it needs. Click **Search** to type a name, and press Enter to take the first one. Incense burners and vessels show what works in them and how much Prayer experience it adds. Click its name to choose another station, drag its top edge to move it, and switch it off under Settings if you don't want it. It only shows information: you still put the items in yourself.
+
 ### Minimap
 
 The minimap shows the same markers as the big map while you play. To arrange it, open **Settings** from the list (Alt+L) or from the icon near the clock: the minimap appears, and you can drag its title to move it, drag its gold corner to resize it, and use the mouse wheel over it to zoom. With the list expanded it only shows there. **Minimap** at the top of the panel turns it on or off for playing. It hides itself while the game's own map is found on screen.
@@ -85,6 +89,7 @@ Needs Node.js 22 or newer.
 | `npm run update-data` | Refresh locations from the wiki after a game update |
 | `npm run update-icons` | Rebuild the marker icons after `update-data` adds new types |
 | `npm run update-recipes` | Refresh recipes and item pictures from the wiki after a game update (about 1.5 minutes) |
+| `npm run update-stations` | Refresh what goes in compost bins, incense burners and vessels, after `update-recipes` |
 | `npm run update-sources` | Refresh where things come from, after `update-recipes` |
 | `npm run update-bonuses` | Refresh what things do for the player, after `update-sources` |
 | `npm run update-map` | Rebuild map recognition data if the game's map picture changes |

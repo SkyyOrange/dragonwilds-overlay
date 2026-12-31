@@ -1,4 +1,4 @@
-/* global L, Align, Follow, Minimap, Pins, Recipes, overlay */
+/* global L, Align, Follow, Minimap, Pins, Recipes, Station, overlay */
 const $ = (id) => document.getElementById(id);
 const GROUPS = [['resources', 'Resources'], ['mobs', 'Mobs'], ['quests', 'Quests'], ['places', 'Places']];
 const PALETTE = ['#f2c14e', '#5bc0eb', '#ef6f6c', '#8bd450', '#c792ea', '#ff9f4a', '#4ce0b3', '#f78fb3', '#b8c4ff', '#d9e76c', '#c98f5f', '#ffffff'];
@@ -164,6 +164,7 @@ const active = new Map(); // id -> { layer, color }
 const badgeRadius = (zoom) => Math.round(Math.max(8, Math.min(15, 6 + zoom * 2)) * settings.markerSize);
 const markRadius = () => badgeRadius(map.getZoom());
 let mini;
+let station;
 
 function tooltip(entry, [, , label, desc]) {
   const el = document.createElement('div');
@@ -399,10 +400,10 @@ function checkMouse(x, y, actual) {
   // Minimized, only the panel's title and the things in pinned recipes take the mouse, and not while the game is using it to look around. Any of these
   // is enough to know it isn't: the mod can miss a screen, and a game can draw its own pointer.
   const free = pointer ?? !playing;
-  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel, #pins button') && (free || inMenu || gameMapOpen)), actual);
+  if (document.body.classList.contains('locked')) setThrough(!(at?.closest('#panel, #station, #pins button') && (free || inMenu || gameMapOpen)), actual);
   // Settings by itself may be open over the desktop, which can still be used around it.
   else if (alone === 'settings') setThrough(!at?.closest('#settings, #mini'), actual);
-  else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #recipes')), actual);
+  else setThrough(!((!following && !alone) || document.querySelector('dialog[open]') || at?.closest('#panel, #mini, #pins, #station, #recipes')), actual);
 }
 let felt = [NaN, NaN]; // where a real move last reached us
 addEventListener('mousemove', (e) => { if (e.isTrusted) felt = [e.clientX, e.clientY]; if (!e.buttons) holding = false; mouseAt = [e.clientX, e.clientY]; checkMouse(...mouseAt); }, true);
@@ -449,7 +450,7 @@ let press = null; // { at, x, y, button, drag, done }
 const arrived = () => pressedAt > press.at - LATE_MS;
 
 function checkPress(x, y) {
-  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button');
+  const on = document.elementFromPoint(x, y)?.closest('#panel-bar, #panel-bar button, #pins button, #station button, #station-search');
   if (!on || through || !document.body.classList.contains('locked')) { press = null; return; }
   const mine = { at: performance.now(), x, y, button: on.id !== 'panel-bar' && on };
   press = mine;
@@ -510,6 +511,7 @@ function showPlayer(where) {
   if (playing && inMenu !== wasInMenu) { if (inMenu) Follow.soon(); else menuClosed(); }
   showInMenu();
   showNative();
+  station?.setInMenu(playing && inMenu);
   mini.setPlayer(where);
   if (!where) { for (const a of arrows.splice(0)) a.remove(); return; }
   if (!arrows.length) {
@@ -1024,7 +1026,7 @@ function setUpPanel() {
 // ---- Start ---------------------------------------------------------------
 async function init() {
   let latestLocked; // it can change while everything else is still loading
-  overlay.onLocked((value) => { latestLocked = value; });
+  overlay.onLocked((...now) => { latestLocked = now; });
   // Where the mouse is, and whether it goes through to the game. Its moves usually arrive as events too, but not always.
   overlay.onMouse((x, y, passing, pressed) => {
     if (passing) holding = false; // nothing of ours can be held then
@@ -1130,6 +1132,16 @@ async function init() {
     if (document.body.classList.contains('locked')) { opening = show; overlay.recipes(); } else { showRecipes(true); show(); }
   };
   recipes.usePins(pins);
+  station = Station.create([...data.recipes.recipes, ...data.stations.recipes], settings.station, {
+    picture: recipes.picture, pins, keyboard: overlay.keyboard,
+    openItem: (name) => openRecipe(() => recipes.openItem(name)),
+    save: () => overlay.setSettings({ station: settings.station }),
+  });
+  overlay.station().then(station.set);
+  overlay.onStation(station.set);
+  station.setInMenu(playing && inMenu);
+  $('station-on').checked = settings.station.on;
+  $('station-on').addEventListener('change', (e) => station.setOn(e.target.checked));
   pins.onChange(() => { $('pins-on').checked = settings.pins.on; });
   $('pins-on').checked = settings.pins.on;
   $('pins-on').addEventListener('change', (e) => pins.setOn(e.target.checked));
@@ -1148,7 +1160,8 @@ async function init() {
     if (document.body.classList.contains('locked')) overlay.recipes();
     else showRecipes(!recipes.shown);
   });
-  overlay.onAlone((value) => {
+  const showAlone = (value) => {
+    if (value === alone) return;
     alone = value;
     document.body.classList.toggle('peek', !!value);
     document.body.classList.toggle('settings-alone', value === 'settings');
@@ -1160,7 +1173,8 @@ async function init() {
     if (value === 'settings') openSettings();
     else closeSettings();
     if (mouseAt) checkMouse(...mouseAt);
-  });
+  };
+  overlay.onAlone(showAlone);
 
   setMode(settings.mode);
   const byId = new Map(entries.map((e) => [e.id, e]));
@@ -1288,8 +1302,13 @@ async function init() {
     // The mouse may still be on the title, which takes clicks either way.
     if (mouseAt) checkMouse(...mouseAt);
   };
-  overlay.onLocked(showLocked);
-  showLocked(latestLocked ?? data.locked);
+  const showState = (value, what) => {
+    if (value) showAlone(what);
+    showLocked(value);
+    if (!value) showAlone(what);
+  };
+  overlay.onLocked(showState);
+  showState(...(latestLocked ?? [data.locked, null]));
   addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if ($('settings').open) { doneSettings(); return; }

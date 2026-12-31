@@ -54,6 +54,22 @@
   <div id="pin-list"></div>
 </section>
 
+<section id="station" aria-label="Station recipes" hidden>
+  <header id="station-bar"><button id="station-name" class="quiet" title="Choose another station" aria-expanded="false"></button>
+    <button id="station-fold" class="quiet">Minimize</button>
+  </header>
+  <div id="station-body">
+    <div class="switch" role="radiogroup" aria-label="Look up by">
+      <button id="station-input" role="radio">Input</button>
+      <button id="station-creation" role="radio">Creation</button>
+    </div>
+    <input id="station-search" type="search" placeholder="Search" aria-label="Search this station" autocomplete="off" spellcheck="false">
+    <button id="station-pick" aria-expanded="false"></button>
+    <div id="station-list"></div>
+    <div id="station-ways"></div>
+  </div>
+</section>
+
 <section id="recipes" aria-label="Recipes" hidden>
   <header id="recipe-bar"><span>Recipes</span>
     <button id="recipe-close" class="quiet">Close</button>
@@ -102,6 +118,8 @@
   <h3>Pinned recipes</h3>
   <label>Show on screen <input id="pins-on" type="checkbox"></label>
   <label>Hide in menus and build mode, except the map and inventory (needs the mod) <input id="pins-menus" type="checkbox"></label>
+  <h3>Crafting stations</h3>
+  <label>Show a station's recipes when I open it (needs the mod) <input id="station-on" type="checkbox"></label>
   <h3>Game mod</h3>
   <p id="mod-state" role="status"></p>
   <div class="links"><button id="mod-install">Install</button><button id="mod-remove">Remove</button><button id="mod-find">Choose the game's folder</button></div>
@@ -131,6 +149,7 @@
 <script src="minimap.js"></script>
 <script src="recipes.js"></script>
 <script src="pins.js"></script>
+<script src="station.js"></script>
 <script src="follow.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1085,6 +1085,130 @@ test('recipes can be pinned to the screen, moved, and stay while playing', async
   assert.ok(!(await page.isVisible('#pins')));
 });
 
+test('an open crafting station shows its own recipes, by input and by creation', async () => {
+  const folder = path.join(profile, 'DragonwildsOverlay');
+  let n = 9000;
+  let screenNow = 'menu';
+  const alive = setInterval(() => fs.writeFileSync(path.join(folder, 'position.txt'), `60000.0 90000.0 5.0 0.0 ${++n} ${screenNow} end\n`), 100);
+  const say = (...lines) => fs.writeFileSync(path.join(folder, 'station.txt'), [...lines, 'end', ''].join('\n'));
+  try {
+    await page.evaluate(() => overlay.lock());
+    await page.waitForSelector('body.locked');
+    say('open process', 'panel shown A', 'text TANNERY', 'text ADD INPUT');
+    await page.waitForSelector('#station');
+    assert.match(await page.textContent('#station-name'), /^Tannery/);
+    // Minimized, it takes the mouse, and the game keeps the rest.
+    const at = await page.locator('#station-creation').boundingBox();
+    const takes = (x, y) => page.evaluate(([a, b]) => { pointer = true; checkMouse(a, b); return !through; }, [x, y]);
+    assert.ok(await takes(at.x + 5, at.y + 5));
+    assert.ok(!(await takes(700, 500)));
+
+    // Nothing picked yet, so the list is open.
+    await page.locator('#station-list .choice', { hasText: /^Leather$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /Makes 1 thing here.*2Leather.*1Adhesive.*1Hard Leather/s);
+    await shot('station-input');
+    await page.click('#station-creation');
+    await page.locator('#station-list .choice', { hasText: /^Draconic Leather$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /3 ways to make it/);
+    assert.strictEqual(await page.locator('#station-ways article').count(), 3);
+    await shot('station-creation');
+    await page.locator('#station-ways article .link').first().click();
+    assert.strictEqual(await page.locator('#station-ways article .link').first().textContent(), 'Unpin');
+    await page.locator('#station-ways article .link').first().click();
+
+    const before = await page.locator('#station').boundingBox();
+    await page.mouse.move(before.x + 210, before.y + 16);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 310, before.y + 66, { steps: 4 });
+    await page.mouse.up();
+    const after = await page.locator('#station').boundingBox();
+    assert.deepStrictEqual([after.x - before.x, after.y - before.y].map(Math.round), [100, 50]);
+
+    // An ingredient opens in the recipe window, and closing that comes back here.
+    // The panel never shows as expanded in between, not even for a moment (reported on 0.23.2).
+    await page.evaluate(() => {
+      window.flashes = 0;
+      const { classList } = document.body;
+      window.watcher = new MutationObserver(() => { if (!classList.contains('locked') && !classList.contains('peek')) window.flashes++; });
+      window.watcher.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    });
+    await page.locator('#station-ways .ingredient', { hasText: 'Dragon Blood' }).click();
+    await page.waitForSelector('body.peek #recipe-detail h3:has-text("Dragon Blood")');
+    assert.ok(!(await page.isVisible('#station')));
+    await page.click('#recipe-close');
+    await page.waitForSelector('body.locked:not(.peek) #station');
+    assert.strictEqual(await page.evaluate(() => { window.watcher.disconnect(); return window.flashes; }), 0);
+
+    await page.click('#station-fold');
+    assert.ok(!(await page.isVisible('#station-body')));
+    await page.click('#station-fold');
+
+    // Searching takes the keyboard from the game until something is picked.
+    const borrowed = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFocusable());
+    const until = async (want) => { for (let i = 0; i < 30 && (await borrowed()) !== want; i++) await page.waitForTimeout(50); assert.strictEqual(await borrowed(), want); };
+    await until(false);
+    await page.click('#station-search');
+    await until(true);
+    await page.keyboard.type('blue dr');
+    assert.deepStrictEqual(await page.locator('#station-list .choice').allTextContents(), ['Blue Dragon Leather']);
+    await shot('station-search');
+    await page.keyboard.press('Enter');
+    assert.match(await page.textContent('#station-pick'), /Blue Dragon Leather/);
+    assert.strictEqual(await page.inputValue('#station-search'), '');
+    await until(false);
+    await page.click('#station-search');
+    await until(true);
+    await page.keyboard.type('zzz');
+    assert.match(await page.textContent('#station-list'), /Nothing here matches/);
+    await page.keyboard.press('Escape');
+    await until(false);
+    assert.ok(await page.evaluate(() => document.body.classList.contains('locked')));
+
+    // The compost bin, and those that only help with prayers.
+    say('open other', 'panel shown A', 'text COMPOST BIN', 'text 10/1,000');
+    await page.waitForSelector('#station-name:has-text("Compost Bin")');
+    await page.click('#station-input');
+    await page.locator('#station-list .choice', { hasText: /^Antler$/ }).click();
+    assert.match(await page.textContent('#station-ways'), /1Antler.*10Compost/s);
+    assert.strictEqual(await page.locator('#station-ways .link').count(), 0);
+    await shot('station-compost');
+    say('open other', 'panel covered A by B', 'text COMPOST BIN', 'panel shown C', 'text INCENSE BURNER');
+    await page.waitForSelector('#station-name:has-text("Incense Burner")');
+    assert.match(await page.textContent('#station-ways'), /Works here:.*Incense Sticks\+100% Prayer XP.*Aromatic Incense Sticks\+325% Prayer XP/s);
+    assert.ok(!(await page.isVisible('#station-search')) && !(await page.isVisible('#station-input')));
+    await shot('station-incense');
+    await page.evaluate(() => $('station-creation').click());
+
+    // Another one, which isn't recognised at first, so it asks.
+    say();
+    await page.waitForSelector('#station', { state: 'hidden' });
+    say('open craft', 'panel shown A', 'text SOMETHING');
+    await page.waitForSelector('#station');
+    assert.match(await page.textContent('#station-name'), /Which station/);
+    await page.locator('#station-list .choice', { hasText: /^Loom$/ }).click();
+    assert.match(await page.textContent('#station-name'), /^Loom/);
+    assert.ok(await page.locator('#station-list .choice').count() > 3);
+    await shot('station-list');
+
+    // Leaving the station's screen is enough, also if the mod doesn't say it closed.
+    screenNow = 'play';
+    await page.waitForSelector('#station', { state: 'hidden' });
+    screenNow = 'menu';
+    await page.waitForSelector('#station');
+    await page.evaluate(() => $('station-on').click());
+    assert.ok(!(await page.isVisible('#station')));
+    await page.evaluate(() => $('station-on').click());
+    const saved = (await page.evaluate(() => overlay.getSettings())).station;
+    assert.deepStrictEqual([saved.on, saved.open, saved.mode], [true, true, 'creation']);
+  } finally {
+    say();
+    clearInterval(alive);
+  }
+  await page.waitForFunction(() => !playing, null, { timeout: 6000 });
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await page.waitForSelector('body:not(.locked)');
+});
+
 test('only appears while the player is in the game', async () => {
   // What Windows says is in front, replaced by what this test says.
   const real = await app.evaluate(({ app: a }) => {

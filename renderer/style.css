@@ -253,3 +253,30 @@ dialog form { text-align: right; margin-top: 16px; }
 .locked #pin-list { border-radius: 6px; }
 .pins-in-menu.locked #pins, .aligning #pins { display: none; }
 button.unpin { font-size: 20px; line-height: 1; width: 30px; height: 30px; padding: 0; }
+
+/* ---- Crafting station ---- */
+#station { position: absolute; z-index: 1070; width: 330px; display: flex; flex-direction: column; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; }
+.peek #station, .aligning #station, body:not(.locked):not(.game) #station { display: none; }
+#station-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; cursor: move; user-select: none; touch-action: none; }
+#station-name { color: var(--ink); font-weight: 600; font-size: 16px; }
+#station-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 2px 12px 12px; }
+#station .switch { flex: none; }
+#station-search { flex: none; }
+#station-list p { margin: 4px 10px; color: var(--dim); }
+#station-pick { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 10px; border-color: var(--gold); text-align: left; }
+#station-pick span:not(.item) { flex: 1; }
+#station-pick.empty span { color: var(--dim); }
+#station i { font-style: normal; color: var(--gold); }
+#station-list, #station-ways { min-height: 0; overflow-y: auto; scrollbar-color: var(--line) transparent; }
+#station-list { max-height: 460px; }
+.choice { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 3px 10px; background: none; border-color: transparent; text-align: left; }
+.choice[aria-pressed=true] { color: var(--gold); }
+.choice:hover { background: var(--raised); }
+#station-ways p { margin: 0 0 6px; color: var(--dim); }
+#station-ways article { padding: 8px 0; border-top: 1px solid var(--line); }
+#station-ways article > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+#station-ways .made { flex-wrap: nowrap; gap: 8px; margin-top: 6px; }
+#station-ways small { color: var(--dim); margin-left: auto; white-space: nowrap; }
+.ingredient { display: flex; align-items: center; gap: 6px; padding: 0; background: none; border: 0; text-align: left; }
+.ingredient b { color: var(--gold); }
+.ingredient:hover span { text-decoration: underline; }
