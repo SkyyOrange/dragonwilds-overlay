@@ -1,4 +1,4 @@
--- Version 14
+-- Version 15
 -- (Raise that number with every change. The overlay replaces a lower one in the game's folder.)
 -- The game's side of Dragonwilds Overlay. Ten times a second it writes where your character is,
 -- and it puts the markers chosen in the overlay on the game's own map. In dungeons, which no map was found of,
@@ -73,6 +73,7 @@ local PARTS = {
   WBP_Building_MainPanel_C = "building", WBP_Panel_Building_C = "build",
   WBP_ProcessingStation_MainPanel_C = "process", WBP_Panel_Processing_C = "compost", WBP_Composter_Body_C = "compost",
   WBP_Panel_PrayerFuel_C = "fuel", WBP_PrayerFuel_StationBody_C = "fuel", WBP_Enchanting_StationBody_C = "enchant",
+  WBP_PrayerFuel_MainPanel_C = "othermain", WBP_Composter_MainPanel_C = "othermain", WBP_Enchanting_MainPanel_C = "othermain",
   WBP_WorldActorInventory_MainPanel_C = "chest", WBP_Panel_C = "craft", WBP_DominionMinimap_C = "map",
   WBP_Inventory_MainPanel_C = "items", WBP_Inventory_EquipmentBar_C = "gear", WBP_HUD_Compass_C = "compass",
 }
@@ -163,15 +164,21 @@ local function coveredBy(widget)
   return nil
 end
 
--- Stations with a list of recipes and those with slots have a part that is only there while they're open. The compost bins,
--- incense burners, vessels and maybe others have none, so "other" can also be a screen that isn't a station.
+-- Stations with a list of recipes and those with slots have a part that is only there while they're open.
 -- The inventory shows its compass, and the other screens have a part of their own.
-local FRAMES = { compost = "other", fuel = "other", enchant = "other" }
 local function stationKind(on)
   if not on.gear or on.compass or on.chest or on.map or on.building then return nil end
-  if on.craft then return "craft" elseif on.process then return "process" end
-  for kind in pairs(FRAMES) do if on[kind] then return "other" end end
-  return nil
+  return on.craft and "craft" or on.process and "process" or nil
+end
+
+-- The compost bins, incense burners and vessels can show the same parts as the inventory or a chest, so for those
+-- it takes a look at whether their own screen is really there.
+local FRAMES = { compost = "other", fuel = "other", enchant = "other" }
+local function otherOpen()
+  for _, part in ipairs(parts or {}) do
+    if valid(part[2]) and (part[1] == "othermain" and part[2]:IsVisible() or FRAMES[part[1]] and not coveredBy(part[2])) then return true end
+  end
+  return false
 end
 
 -- A "panel" line for each part of that kind, saying whether it's really on screen, and then its words.
@@ -216,9 +223,14 @@ local onNow = nil -- the parts seen in the last look
 -- The words can come a moment after the screen does, so it's read a few times and then left alone.
 local READ_AT = { [3] = true, [6] = true, [12] = true, [25] = true }
 
+local other = false -- a compost bin or the like was open at the last look
+
 local function updateStation(controller)
-  local kind = since > 0 and onNow and stationKind(onNow)
-  if not kind then writeStation({}) elseif READ_AT[since] then describeStation(controller, kind) end
+  if since == 0 then other = false; writeStation({}); return end
+  local kind = onNow and stationKind(onNow)
+  if not kind and (READ_AT[since] or since % 5 == 0) then other = otherOpen() end
+  if not kind and other then kind = "other" end
+  if not kind then writeStation({}) elseif READ_AT[since] or stationTold == "end\n" then describeStation(controller, kind) end
 end
 
 local function whichMenu()
@@ -226,7 +238,7 @@ local function whichMenu()
   if not parts then findParts() end
   local screen, on = lookAtParts()
   -- The game may only make a screen when it's first opened.
-  if (not screen or screen == "menu") and since == 4 then
+  if since == 4 then
     findParts()
     screen, on = lookAtParts()
   end

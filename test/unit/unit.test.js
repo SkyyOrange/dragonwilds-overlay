@@ -528,6 +528,7 @@ test('the open crafting station is recognised by its title, or else by its class
   assert.strictEqual(name('other', 'panel shown A', 'text Super Compost Bin', 'text 10/1,000', 'text Add items to compost'), 'Super Compost Bin');
   // The title of a station closed earlier.
   assert.strictEqual(name('other', 'panel covered A by B', 'text Compost Bin', 'panel shown C', 'text Blessed Vessel'), 'Blessed Vessel');
+  assert.strictEqual(name('other', 'panel covered A by B', 'text Compost Bin', 'panel shown C', 'text Water Barrel'), false);
   assert.strictEqual(name('other', 'panel shown A', 'text Compost Bin', 'panel shown C', 'text Blessed Vessel'), null);
   assert.strictEqual(stations.parse('end\n'), false);
   assert.strictEqual(stations.parse('open craft\ntext LOOM\n'), null);

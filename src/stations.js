@@ -37,7 +37,7 @@ function recognise({ kind, classes, panels }, known) {
   const titles = (list) => [...new Set(list.map((p) => p.texts.map((t) => known.find((n) => letters(n) === letters(t))).find(Boolean)).filter(Boolean))];
   // A closed station's title can stay behind in a part that no longer shows.
   let found = titles(panels.filter((p) => p.shown));
-  if (!found.length) found = titles(panels);
+  if (!found.length && kind !== 'other') found = titles(panels);
   if (found.length === 1 || (found.length && kind !== 'other')) return found[0];
   for (const name of classes) {
     const has = words(name);
